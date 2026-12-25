@@ -40,6 +40,7 @@
   <button role="tab" data-view="nvl">NVL thiếu <span id="nvlTab"></span></button>
   <button role="tab" data-view="slip">Phiếu xuất</button>
   <button role="tab" data-view="load">Nạp file</button>
+  <button role="tab" data-view="catalog">Danh mục</button>
   <button role="tab" data-view="users">Tài khoản</button>
 </nav>
 
@@ -55,7 +56,6 @@
   </span>
   <span class="grow"></span>
   <button class="nn-btn nn-btn-secondary nn-btn-sm" id="undoShift" hidden>Hoàn tác đổi lịch</button>
-  <button class="nn-btn nn-btn-secondary nn-btn-sm" id="openCat">Danh mục tiệt trùng, ghi chú, màu</button>
   <button class="nn-btn nn-btn-ghost nn-btn-sm" id="clearWeek">Xóa tuần này</button>
 </div>
 <div class="status-line" id="dataLine"></div>
@@ -142,6 +142,19 @@
   </div>
 </div>
 
+<div id="viewCatalog" hidden>
+  <div class="bar">
+    <span class="seg" id="catSeg"><button data-c="prod">Sản phẩm BTP</button><button data-c="rate">Hệ số thành phẩm</button><button data-c="other">Ghi chú, phiếu, kho</button></span>
+    <span class="cat-find" id="catFindBox"><span class="nn-input-wrap nn-input-sm"><input class="nn-input" id="catFind" placeholder="Tìm mã hoặc tên" aria-label="Tìm mã hoặc tên" autocomplete="off"></span></span>
+    <span class="grow"></span>
+    <span class="card-meta" id="catMsg" role="status"></span>
+    <button class="nn-btn nn-btn-secondary nn-btn-sm" id="catImport">Nạp từ Excel</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-sm" id="catExport">Tải Excel</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="catAdd">Thêm sản phẩm</button>
+  </div>
+  <div class="users cat" id="catBody"></div>
+</div>
+
 <div id="viewUsers" hidden>
   <div class="bar">
     <span class="card-meta">Chỉ Quản trị thấy màn hình này.</span>
@@ -208,6 +221,7 @@
       <label class="nn-label" for="edQty">Sản lượng</label>
       <div class="nn-input-wrap nn-input-md"><input class="nn-input" id="edQty" inputmode="numeric" autocomplete="off"><span class="nn-input-unit" id="edUnit"></span></div>
       <div class="chips" id="qtyChips"></div>
+      <div class="nn-field-msg over-msg" id="edOver" role="status"></div>
     </div>
     <div class="nn-field">
       <label class="nn-label" for="edLot">Mã lô</label>
@@ -237,23 +251,58 @@
   </div>
 </dialog>
 
-<dialog id="catalog" class="wide">
-  <div class="dlg-head">Danh mục tiệt trùng, ghi chú và màu trên phiếu</div>
+<dialog id="prodDlg" class="wide">
+  <div class="dlg-head" id="prodTitle"></div>
   <div class="dlg-body">
-    <div class="full card-meta">Chương trình tiệt trùng chép sơ bộ từ phiếu tuần 36–52. Sửa trực tiếp, lịch sẽ tự cập nhật.</div>
-    <div class="full nn-table-wrap"><table class="nn-table cat-table">
-      <thead><tr><th style="text-align:left">Sản phẩm</th><th style="text-align:left">Nhà máy</th><th style="text-align:left">Chương trình tiệt trùng</th></tr></thead>
-      <tbody id="sterilBody"></tbody>
-    </table></div>
-    <div class="full"><div class="nn-label">Danh mục ghi chú</div><div id="noteList"></div>
-      <button class="nn-btn nn-btn-secondary nn-btn-sm" id="addNote">Thêm ghi chú</button></div>
-    <div class="full nn-label">Màu trên phiếu (tự tô theo sản phẩm)</div>
-    <div class="full nn-table-wrap"><table class="nn-table cat-table">
-      <thead><tr><th style="text-align:left">Sản phẩm</th><th style="text-align:left">Màu</th><th style="text-align:left">Tô cả dòng</th></tr></thead>
-      <tbody id="colorBody"></tbody>
-    </table></div>
+    <div class="nn-field"><label class="nn-label" for="pCode">Mã BTP</label><div class="nn-input-wrap nn-input-md"><input class="nn-input nn-mono" id="pCode" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="pUnit">Đơn vị tính</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pUnit" list="unitList" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="pName">Tên trên phiếu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pName" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="pGroup">Nhóm</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pGroup" list="groupList" autocomplete="off"></div></div>
+    <div class="nn-field full"><label class="nn-label" for="pFull">Tên đầy đủ</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pFull" autocomplete="off"></div></div>
+    <div class="full send-opts"><label><input type="checkbox" id="pSlip"> Luôn có trong danh sách chọn sản phẩm, kể cả khi không thiếu</label></div>
+    <div class="nn-field"><label class="nn-label" for="pQtyLL">Sản lượng hay chạy Lò Lu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pQtyLL" autocomplete="off" placeholder="24.000; 30.000"></div><div class="nn-field-msg">Số đầu là mẻ gợi ý</div></div>
+    <div class="nn-field"><label class="nn-label" for="pQtyBC">Sản lượng hay chạy Bình Chiểu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pQtyBC" autocomplete="off" placeholder="20.000; 16.000"></div><div class="nn-field-msg">Số đầu là mẻ gợi ý</div></div>
+    <div class="nn-field"><label class="nn-label" for="pSterilLL">Tiệt trùng Lò Lu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pSterilLL" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="pSterilBC">Tiệt trùng Bình Chiểu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pSterilBC" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="pColor">Màu trên phiếu</label><div class="nn-input-wrap nn-input-md"><select class="nn-input" id="pColor"></select></div></div>
+    <div class="send-opts"><label><input type="checkbox" id="pRow"> Tô cả dòng</label></div>
+    <div class="full"><div class="nn-label">Định mức NVL, bao bì cho 1 đơn vị bán thành phẩm</div>
+      <div class="nn-table-wrap"><table class="nn-table cat-table bom-table"><thead><tr><th>Mã NVL</th><th>Tên</th><th>ĐVT</th><th>Định mức</th><th></th></tr></thead><tbody id="pBom"></tbody></table></div>
+      <button type="button" class="nn-btn nn-btn-secondary nn-btn-sm adm" data-addrow="pBom">Thêm nguyên liệu</button>
+      <div class="card-meta adm">Sửa tên hoặc đơn vị của một mã NVL là sửa cho mọi sản phẩm dùng mã đó.</div></div>
+    <div class="full"><div class="nn-label">Thành phần là bán thành phẩm khác (dùng cho cháo)</div>
+      <div class="nn-table-wrap"><table class="nn-table cat-table"><thead><tr><th>Bán thành phẩm</th><th>Lượng cho 1 đơn vị</th><th></th></tr></thead><tbody id="pComp"></tbody></table></div>
+      <button type="button" class="nn-btn nn-btn-secondary nn-btn-sm adm" data-addrow="pComp">Thêm thành phần</button></div>
+    <div class="full"><div class="nn-label">Thành phẩm dùng bán thành phẩm này (hệ số)</div>
+      <div class="nn-table-wrap"><table class="nn-table cat-table"><thead><tr><th>Mã TP</th><th>Tên thành phẩm</th><th>Hệ số</th><th></th></tr></thead><tbody id="pRate"></tbody></table></div>
+      <button type="button" class="nn-btn nn-btn-secondary nn-btn-sm adm" data-addrow="pRate">Thêm thành phẩm</button></div>
+    <div class="full" id="pErr" role="alert"></div>
   </div>
-  <div class="dlg-foot"><button class="nn-btn nn-btn-primary nn-btn-md" id="catClose">Xong</button></div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-danger nn-btn-md left" id="pDelete">Xóa sản phẩm</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="pCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md adm" id="pSave">Lưu sản phẩm</button>
+  </div>
+</dialog>
+
+<dialog id="rateDlg">
+  <div class="dlg-head" id="rateTitle"></div>
+  <div class="dlg-body">
+    <div class="nn-field full"><label class="nn-label" for="rTp">Mã thành phẩm</label><div class="nn-input-wrap nn-input-md"><input class="nn-input nn-mono" id="rTp" list="tpList" autocomplete="off"></div></div>
+    <div class="nn-field full"><label class="nn-label" for="rBtp">Bán thành phẩm</label><div class="nn-input-wrap nn-input-md"><select class="nn-input" id="rBtp"></select></div></div>
+    <div class="nn-field full"><label class="nn-label" for="rK">Hệ số</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="rK" inputmode="decimal" autocomplete="off"></div><div class="nn-field-msg" id="rHint"></div></div>
+    <div class="full" id="rErr" role="alert"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md left" id="rCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="rSave">Lưu hệ số</button>
+  </div>
+</dialog>
+
+<dialog id="calc" class="wide">
+  <div class="dlg-head" id="calcTitle"></div>
+  <div class="shift-body" id="calcBody"></div>
+  <div class="dlg-foot"><button class="nn-btn nn-btn-primary nn-btn-md" id="calcClose">Đóng</button></div>
 </dialog>
 
 <dialog id="send" class="wide">
@@ -290,6 +339,10 @@
 </dialog>
 
 <datalist id="prodList"></datalist>
+<datalist id="matList"></datalist>
+<datalist id="tpList"></datalist>
+<datalist id="groupList"></datalist>
+<datalist id="unitList"><option value="Chai"><option value="Lon"><option value="Hũ"><option value="Gói"><option value="Gram"><option value="Cái"></datalist>
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="js/config.js"></script>
@@ -302,6 +355,7 @@
 <script src="js/nvl.js"></script>
 <script src="js/slip.js"></script>
 <script src="js/load.js"></script>
+<script src="js/catalog.js"></script>
 <script src="js/account.js"></script>
 <script src="js/app.js"></script>
 </body>
