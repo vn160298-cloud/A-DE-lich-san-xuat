@@ -31,7 +31,7 @@ const DB = (() => {
     },
     async stamp() { return ok(await sb.from('stamp').select('n'))[0]?.n ?? null; },
     async latest(kind) { return ok(await sb.from('loads').select('*').eq('kind', kind).order('id', { ascending: false }).limit(1))[0] || null; },
-    async history() { return ok(await sb.from('loads').select('id,kind,file_name,file_size,file_time,by_name,created_at').order('id', { ascending: false }).limit(40)); },
+    async history() { return ok(await sb.from('loads').select('id,kind,file_name,file_size,file_time,by_name,created_at').order('id', { ascending: false }).limit(100)); },
     async schedule(from) {
       const [lines, down, days, orders, settings, issued] = await Promise.all([
         all(() => sb.from('lines').select('*').gte('day', from).order('day').order('id')),

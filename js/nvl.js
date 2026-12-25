@@ -18,7 +18,7 @@ function nvlCalc(mode) {
   let free = 0;
   for (const it of lines) {
     if (!it.code || !D.bom[it.code]) { it.code && P[it.code] ? noBom.add(P[it.code].name) : free++; continue; }
-    req.push({ code: it.code, qty: it.qty * unitOf(P[it.code]).f, date: it.date });
+    req.push({ code: it.code, qty: it.qty * unitOf(P[it.code]).f, date: it.date, kip: it.kip });
   }
   if (mode === 'month') {
     const sch = scheduled();
@@ -31,8 +31,9 @@ function nvlCalc(mode) {
   const rows = {};
   for (const r of req) {
     for (const [m, q] of D.bom[r.code]) {
-      const x = rows[m] || (rows[m] = { code: m, ...D.mat[m], need: 0, from: null, used: new Set() });
+      const x = rows[m] || (rows[m] = { code: m, ...D.mat[m], need: 0, from: null, used: new Set(), lines: [] });
       x.need += r.qty * q;
+      x.lines.push({ code: r.code, date: r.date, kip: r.kip, qty: r.qty, per: q, sum: x.need });
       x.used.add(P[r.code].name);
       if (x.from === null && r.date && x.has && x.need > x.ok + 1e-6) x.from = r.date;
     }
@@ -67,7 +68,7 @@ function renderNvl() {
   $('nvlBody').innerHTML = rows.map(x => `<tr>
     <td><span class="nn-status nn-tone-${NVL_ST[x.st][0]}">${icon(NVL_ST[x.st][1])}${NVL_ST[x.st][2]}</span></td>
     <td class="nn-mono">${x.code}</td>
-    <td><b>${esc(x.name)}</b><div class="card-meta">Dùng cho: ${esc([...x.used].join(', '))}</div></td>
+    <td><b>${esc(x.name)}</b><div class="card-meta">Dùng cho: ${esc([...x.used].join(', '))}</div><button type="button" class="link" data-calcm="${esc(x.code)}">Cách tính</button></td>
     <td data-label="ĐVT" class="num">${uOf(x.unit).label}</td>
     <td data-label="Cần" class="num">${fmtU(x.need, x.unit)}</td>
     <td data-label="Tồn đạt" class="num">${x.has ? fmtU(x.ok, x.unit) : '—'}</td>
@@ -75,6 +76,31 @@ function renderNvl() {
     <td data-label="Thiếu" class="num${x.st === 'short' ? ' short' : ''}">${x.short > 0 ? fmtU(x.short, x.unit) : '—'}</td>
     <td data-label="Thiếu từ ngày" class="num">${fromText(x) || '—'}</td></tr>`).join('')
     || `<tr><td colspan="9">${c.list.length ? 'Không thiếu mã nào. Tích "Xem cả mã đủ" để xem hết.' : 'Chưa có lệnh nào để tính. Xếp lịch ở tab Lịch tuần.'}</td></tr>`;
+}
+
+function openNvlCalc(code) {
+  const x = nvlCalc(S.nvlMode).list.find(v => v.code === code);
+  if (!x) return;
+  const unit = uOf(x.unit).label, q = v => fmtU(v, x.unit);
+  let marked = false;
+  const rows = x.lines.map(l => {
+    const p = P[l.code], crossed = !marked && x.has && l.sum > x.ok + 1e-6;
+    if (crossed) marked = true;
+    return `<tr${crossed ? ' class="cross"' : ''}><td>${l.date ? `${DAY(l.date)}, KIP ${l.kip}` : 'Chưa xếp lịch'}</td><td>${esc(p.name)}</td>
+      <td class="num">${l.qty.toLocaleString('vi-VN')} ${esc(p.unit)}</td><td class="num">× ${numIn(l.per)} ${esc(x.unit)}</td><td class="num">${q(l.qty * l.per)}</td><td class="num">${q(l.sum)}</td></tr>`;
+  }).join('');
+  const line = (label, v, cls = '') => `<tr class="${cls}"><td>${label}</td><td class="num">${v}</td></tr>`;
+  $('calcTitle').textContent = `Cách tính: ${x.name}`;
+  $('calcBody').innerHTML = `<div class="nn-label">1. Lượng cần theo lịch = sản lượng × định mức (cột cần tính bằng ${unit})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><thead><tr><th>Lệnh</th><th>Bán thành phẩm</th><th class="num">Sản lượng</th><th class="num">Định mức</th><th class="num">Cần</th><th class="num">Cộng dồn</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="nn-label">2. So với tồn kho (${unit})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><tbody>
+      ${line('Cần', q(x.need))}
+      ${line('Tồn đạt', x.has ? '− ' + q(x.ok) : 'không có trong file tồn')}
+      ${x.has ? line(x.short > 0 ? 'Thiếu' : 'Còn dư', q(x.short > 0 ? x.short : x.ok - x.need), 'sum') + line('Đang chờ kiểm (chưa tính)', q(x.wait)) : ''}
+    </tbody></table></div>
+    <div class="card-meta">Dòng tô màu là lệnh đầu tiên vượt tồn đạt, tức ngày bắt đầu thiếu. ${scopeText(datedLines())} Chưa tính hàng đang về.</div>`;
+  $('calc').showModal();
 }
 
 /* ---- gui mua hang: anh va Excel ---- */
@@ -165,5 +191,6 @@ $('copyImg').onclick = async () => {
   try { await navigator.clipboard.write([new ClipboardItem({ 'image/png': pngBlob() })]); $('sendMsg').textContent = 'Đã sao chép ảnh. Dán vào Zalo.'; }
   catch (e) { $('sendMsg').textContent = 'Trình duyệt không cho sao chép. Bấm chuột phải vào ảnh, chọn sao chép hình ảnh.'; }
 };
+$('nvlBody').addEventListener('click', e => { const code = e.target.closest('[data-calcm]')?.dataset.calcm; if (code) openNvlCalc(code); });
 $('modeSeg').onclick = e => { const m = e.target.dataset.m; if (m) { S.nvlMode = m; render(); } };
 $('nvlAll').onchange = e => { S.nvlAll = e.target.checked; render(); };

@@ -38,12 +38,14 @@ function derive(cat, loads, today) {
   }
   const mat = {};
   for (const [m, x] of Object.entries(c.mat)) mat[m] = { name: x.name, unit: x.unit, ok: nvl[m]?.ok || 0, wait: nvl[m]?.wait || 0, has: m in nvl };
-  return { today, hasCatalog: !!cat, cfg: c.cfg, month: don?.month?.replace('FC ', '') || '', products, bom: c.bom, mat, unmapped, tpShort, btpStock,
+  // ban thanh pham co he so (hoac la thanh phan): moi tinh duoc phan du
+  const rated = new Set([...Object.values(c.tpMap).flatMap(m => Object.keys(m)), ...Object.values(c.comps).flatMap(l => l.map(x => x[0]))]);
+  return { today, rated, hasCatalog: !!cat, cfg: c.cfg, month: don?.month?.replace('FC ', '') || '', products, bom: c.bom, mat, unmapped, tpShort, btpStock,
     btpCodes: Object.keys(c.products), mapped: Object.keys(c.tpMap), nShortTP: nShort };
 }
 
 /* ---- kiem tung loai file ---- */
-const KINDS = { don: 'Đơn hàng thành phẩm', BC: 'Tồn BTP Bình Chiểu', LL: 'Tồn BTP Lò Lu', nvl: 'Tồn kho NVL (chung)', catalog: 'Danh mục (chỉ Quản trị)' };
+const KINDS = { don: 'Đơn hàng thành phẩm', BC: 'Tồn BTP Bình Chiểu', LL: 'Tồn BTP Lò Lu', nvl: 'Tồn kho NVL (chung)', catalog: 'Danh mục' };
 const OK_ST = ['ĐẠT', 'CHỜ KIỂM'];
 const clean = h => String(h ?? '').replace(/\s+/g, ' ').trim();
 const codeOf = v => String(v ?? '').replace(/\.0$/, '').trim();
@@ -227,7 +229,7 @@ async function parseCatalog(wb) {
   }
   const lines = async (sheet, col) => (await table(sheet, [col])).map(r => r.get(col)).filter(Boolean);
   const set = Object.fromEntries((await table('CAI_DAT', ['Khóa', 'Giá trị'])).map(r => [r.get('Khóa'), r.get('Giá trị')]));
-  for (const k of ['signer', 'company', 'form_code', 'form_version', 'form_date', 'whse_BC', 'whse_LL', 'whse_TP', 'owner']) if (!set[k]) chk.add('error', 'Sheet CAI_DAT thiếu khóa', k);
+  for (const k of ['whse_BC', 'whse_LL', 'whse_TP', 'owner']) if (!set[k]) chk.add('error', 'Sheet CAI_DAT thiếu khóa', k);
   const schedule = [], orders = [];
   if (wb.sheets.includes('LICH')) for (const r of await table('LICH', ['Ngày', 'Kíp', 'Mã BTP', 'Tên', 'Sản lượng', 'Mã lô', 'Ghi chú'])) {
     const day = isoDate(r.raw('Ngày')), kip = r.get('Kíp').toUpperCase();

@@ -38,8 +38,8 @@ const unitOf = p => p && p.unit === 'Gram' ? { label: 'kg', f: 1000 } : { label:
 
 // vai tro va quyen (Supabase chan bang RLS; o day chi an nut)
 const ROLES = {
-  admin: { name: 'Quản trị', tabs: ['plan', 'nvl', 'slip', 'load', 'users'], edit: true, send: true },
-  plan: { name: 'Kế hoạch', tabs: ['plan', 'nvl', 'slip', 'load'], edit: true, send: true },
+  admin: { name: 'Quản trị', tabs: ['plan', 'nvl', 'slip', 'load', 'catalog', 'users'], edit: true, send: true },
+  plan: { name: 'Kế hoạch', tabs: ['plan', 'nvl', 'slip', 'load', 'catalog'], edit: true, send: true },
   kho: { name: 'Kho', tabs: ['load', 'plan', 'nvl'], edit: false, send: false },
   pack: { name: 'Đóng gói', tabs: ['plan', 'slip'], edit: false, send: false }
 };

@@ -3,7 +3,8 @@
 const staged = {};   // loai -> { name, size, at, result | error, month, report, template }
 let loadBusy = 0;
 const nextMonthCol = () => { const d = new Date(todayISO() + 'T00:00:00Z'); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); return `FC ${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear()).slice(2)}`; };
-const myKinds = () => ME.role === 'admin' ? ['catalog', 'don', 'BC', 'LL', 'nvl'] : ['don', 'BC', 'LL', 'nvl'];
+// danh muc chi hien o day khi nap lan dau, hoac Quan tri vua chon file danh muc (tab Danh muc > Nap tu Excel)
+const myKinds = () => ME.role === 'admin' && (!D.hasCatalog || staged.catalog) ? ['catalog', 'don', 'BC', 'LL', 'nvl'] : ['don', 'BC', 'LL', 'nvl'];
 
 async function readFile(file) {
   const entry = { name: file.name, size: file.size, at: file.lastModified };
@@ -79,6 +80,7 @@ function fileCard(kind) {
       body += `<dl class="stats">${r.stats.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
       body += r.checks.map(c => `<div class="check"><span class="nn-tone-${LV[c.level][0]}">${icon(LV[c.level][1])}</span><div>${esc(c.text)}${c.detail.length ? `<details><summary>${c.detail.length} dòng</summary><ul>${c.detail.map(d => `<li>${esc(d)}</li>`).join('')}</ul></details>` : ''}</div></div>`).join('');
       if (kind === 'catalog') {
+        if (D.hasCatalog) body += `<div class="check"><span class="nn-tone-warning">${icon('warn')}</span><span>Nạp file này sẽ thay toàn bộ sản phẩm, hệ số, định mức đang có, kể cả phần đã sửa trong app.</span></div>`;
         body += '<div class="imp">';
         if (server.settingsRev) body += `<label><input type="checkbox" data-opt="withSettings"${x.withSettings ? ' checked' : ''}> Thay cả tiệt trùng, ghi chú, màu, phần cuối phiếu bằng file này</label>`;
         if (r.data.schedule.length) body += `<label><input type="checkbox" data-opt="withSchedule"${x.withSchedule ? ' checked' : ''}> Nhập ${r.data.schedule.length} lệnh lịch trong file (bỏ qua ngày, ca đã có lệnh)</label>`;

@@ -75,13 +75,14 @@ async function sync() {
   if (syncAgain) { syncAgain = false; await sync(); }
 }
 async function saveSettings() {
-  if (!server || !can('edit') || !D.hasCatalog) return;
+  if (!server || !can('edit') || !D.hasCatalog) return true;
   const json = JSON.stringify(settingsData());
-  if (json === server.settings) return;
+  if (json === server.settings) return true;
   try {
     server.settingsRev = await DB.saveSettings(JSON.parse(json), server.settingsRev);
     server.settings = json;
-  } catch (e) { await recover(e); }
+    return true;
+  } catch (e) { await recover(e); return false; }
 }
 async function recover(e) {
   const clash = /conflict|duplicate/i.test(e.message || '');
@@ -165,13 +166,14 @@ function render() {
   document.querySelector('#viewSlip details').hidden = !role.edit;
   $('acct').innerHTML = `<span class="acct-full">${esc(ME.name)} · ${role.name}</span><span class="acct-short">${esc(ME.code)}</span> ▾`;
   $('acct').setAttribute('aria-label', `Tài khoản ${ME.name}`);
-  for (const v of ['plan', 'nvl', 'slip', 'load', 'users']) $('view' + v[0].toUpperCase() + v.slice(1)).hidden = S.view !== v;
+  for (const v of ['plan', 'nvl', 'slip', 'load', 'catalog', 'users']) $('view' + v[0].toUpperCase() + v.slice(1)).hidden = S.view !== v;
   $('dataLine').innerHTML = dataLine();
   renderBoard();
   if (ME.role !== 'pack') { renderList(); renderNvl(); }
   document.querySelector('#viewPlan aside').hidden = ME.role === 'pack';
   if (S.view === 'slip') renderSlip();
   if (S.view === 'load') renderLoad();
+  if (S.view === 'catalog') renderCatalogView();
   if (S.view === 'users') renderUsers();
   save();
 }

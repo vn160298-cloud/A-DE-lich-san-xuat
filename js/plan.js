@@ -33,6 +33,43 @@ function scheduled() {
   return out;
 }
 const shortOf = (p, sch) => Math.max(0, p.need - p.stockBC - p.stockLL - (sch[p.code] || 0));
+// phan du chi xet duoc khi da co don hang va ban thanh pham co he so
+const canJudge = code => !!P[code] && !!S.loads.don && D.rated.has(code);
+const over = (qty, left) => qty - left > 0.5 ? qty - left : 0;
+// con phai lam (don vi tren phieu) neu khong tinh lenh dang xet
+function leftBefore(code, skipId) {
+  const p = P[code], f = unitOf(p).f;
+  const done = datedLines().reduce((a, it) => a + (it.code === code && it.id !== skipId ? it.qty * f : 0), 0);
+  return Math.max(0, p.need - p.stockBC - p.stockLL - done) / f;
+}
+// phan du cua tung lenh, tinh lan luot theo ngay va ca
+function excessByLine() {
+  const left = {}, out = {};
+  for (const it of datedLines()) {
+    if (!canJudge(it.code)) continue;
+    const p = P[it.code];
+    left[it.code] ??= Math.max(0, p.need - p.stockBC - p.stockLL) / unitOf(p).f;
+    const extra = over(it.qty, left[it.code]);
+    if (extra) out[it.id] = extra;
+    left[it.code] = Math.max(0, left[it.code] - it.qty);
+  }
+  return out;
+}
+const warnLine = text => `<div class="warnline">${icon('warn', 12)}<span>${text}</span></div>`;
+// canh bao tren the hang thieu: me goi y lon hon phan con thieu, hoac lich da xep du
+function overNote(p, sch) {
+  if (!canJudge(p.code)) return '';
+  const u = unitOf(p), short = shortOf(p, sch), done = sch[p.code] || 0;
+  if (short > 0) {
+    const facs = S.fac !== 'all' ? [S.fac] : (p.ran.length ? p.ran : ['LL', 'BC']);
+    const list = facs.map(f => [f, defaultQty(p.code, f)]).filter(([, q]) => q !== '' && over(q, short / u.f));
+    if (!list.length) return '';
+    if (list.length === facs.length && new Set(list.map(x => x[1])).size === 1) return warnLine(`Mẻ gợi ý ${fmt(list[0][1])} lớn hơn phần thiếu: dư ${fmt(over(list[0][1], short / u.f))} ${esc(u.label)}`);
+    return list.map(([f, q]) => warnLine(`${FAC[f]}: mẻ gợi ý ${fmt(q)}, dư ${fmt(over(q, short / u.f))} ${esc(u.label)}`)).join('');
+  }
+  const extra = Math.min(done, done + p.stockBC + p.stockLL - p.need) / u.f;
+  return done && extra > 0.5 ? warnLine(`Lịch đang xếp dư ${fmt(extra)} ${esc(u.label)}`) : '';
+}
 const prBadge = pr => pr ? `<span class="nn-status nn-tone-${TONE[pr][0]}">${icon(TONE[pr][1])}${pr}</span>` : '';
 
 /* ---- bang lich ---- */
@@ -42,6 +79,7 @@ function renderBoard() {
   const facs = [...new Set(kips.map(k => k.fac))];
   $('undoShift').hidden = !S.undo;
   const nums = orderNumbers();
+  const excess = excessByLine();
   let h = '<thead><tr><th class="col-day" rowspan="2">Ngày</th>';
   h += facs.map(f => `<th class="fac" colspan="2">${FAC[f]}</th>`).join('');
   h += '</tr><tr>' + kips.map(k => `<th>KIP ${k.k}<small>Ca ${k.ca}</small></th>`).join('') + '</tr></thead><tbody>';
@@ -67,6 +105,7 @@ function renderBoard() {
           + (steril ? `<span class="meta">${esc(steril)}</span>` : '')
           + (it.note ? `<span class="meta">${esc(it.note)}</span>` : '')
           + (wrong ? `<span class="warnline">${icon('warn', 12)}${FAC[k.fac]} chưa chạy món này</span>` : '')
+          + (excess[it.id] ? `<span class="warnline">${icon('warn', 12)}Dư ${fmt(excess[it.id])}${u.f > 1 ? ' kg' : ''}</span>` : '')
           + '</button>';
       }
       h += '<div class="cell-btns">' + (S.down[date + '|' + k.k] ? '' : `<button class="add" data-add="${date}|${k.k}">+ Thêm</button>`)
@@ -98,8 +137,32 @@ function card(p, sch) {
     <div class="card-short">${fmt(short / u.f)}<small>${esc(u.label)} còn thiếu</small></div>
     <div class="card-meta">Tồn BC ${fmt(p.stockBC / u.f)} · LL ${fmt(p.stockLL / u.f)} · Đã xếp ${fmt(done / u.f)}</div>
     <div class="card-meta">${p.days === null ? '' : 'Thành phẩm còn đủ ' + String(p.days).replace('.', ',') + ' ngày · '}${p.ran.length ? 'Đã chạy ở ' + p.ran.map(f => FAC[f]).join(', ') : 'Chưa có trong phiếu'}</div>
+    ${overNote(p, sch)}
     ${src ? `<details><summary>Xem thành phẩm đang thiếu (${p.src.length})</summary><ul>${src}</ul></details>` : ''}
+    ${p.src.length || done ? `<button type="button" class="link" data-calc="${esc(p.code)}">Cách tính</button>` : ''}
   </div>`;
+}
+function openCalc(code) {
+  const p = P[code], u = unitOf(p), n = v => fmt(v / u.f);
+  const lines = datedLines().filter(it => it.code === code);
+  const done = lines.reduce((a, it) => a + it.qty * u.f, 0), left = p.need - p.stockBC - p.stockLL - done;
+  const src = p.src.map(s => s.fc === null
+    ? `<tr><td colspan="4">${esc(s.name)}: còn phải làm ${fmt(s.short)} × ${numIn(s.k)}</td><td class="num">×</td><td class="num">${n(s.btp)}</td></tr>`
+    : `<tr><td>${esc(s.name)} <span class="card-meta">${s.code}</span></td><td class="num">${fmt(s.fc)}</td><td class="num">${fmt(s.stock)}</td><td class="num">${fmt(s.short)} ${esc(s.unit)}</td><td class="num">× ${numIn(s.k)}</td><td class="num">${n(s.btp)}</td></tr>`).join('');
+  const minus = (label, v) => `<tr><td>${label}</td><td class="num">− ${n(v)}</td></tr>`;
+  $('calcTitle').textContent = `Cách tính: ${p.name}`;
+  $('calcBody').innerHTML = `<div class="nn-label">1. Bán thành phẩm cần làm (${esc(u.label)})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><thead><tr><th>Thành phẩm</th><th class="num">Dự báo ${esc(D.month)}</th><th class="num">Tồn TP</th><th class="num">Còn thiếu</th><th class="num">Hệ số</th><th class="num">BTP cần</th></tr></thead>
+    <tbody>${src || '<tr><td colspan="6">Không có thành phẩm nào đang thiếu.</td></tr>'}<tr class="sum"><td colspan="5">Tổng BTP cần</td><td class="num">${n(p.need)}</td></tr></tbody></table></div>
+    <div class="nn-label">2. Trừ phần đã có (${esc(u.label)})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><tbody>
+      <tr><td>BTP cần</td><td class="num">${n(p.need)}</td></tr>
+      ${minus('Tồn BTP Bình Chiểu', p.stockBC)}${minus('Tồn BTP Lò Lu', p.stockLL)}
+      ${lines.map(it => minus(`Đã xếp ${DAY(it.date)}, KIP ${it.kip}`, it.qty * u.f)).join('')}
+      <tr class="sum"><td>${left >= 0 ? 'Còn thiếu' : 'Đang dư'}</td><td class="num">${n(Math.abs(left))}</td></tr>
+    </tbody></table></div>
+    <div class="card-meta">Còn thiếu của thành phẩm = dự báo tháng − tồn kho thành phẩm (chỉ tính hàng đạt và chờ kiểm, còn đủ hạn). Hệ số = số đơn vị bán thành phẩm cho 1 đơn vị thành phẩm. Lịch của ngày đã qua không trừ, vì hàng đã làm nằm trong file tồn mới.</div>`;
+  $('calc').showModal();
 }
 function renderList() {
   const sch = scheduled();
@@ -146,6 +209,16 @@ function onProduct(fillQty) {
   $('qtyChips').innerHTML = list.map(n => `<button type="button" class="chip" data-qty="${n}">${fmt(n)}</button>`).join('');
   if (fillQty) $('edQty').value = defaultQty(code, fac) === '' ? '' : fmt(defaultQty(code, fac));
   if (!ED.sterilTouched) $('edSteril').value = p ? sterilOf(code, fac) : '';
+  showOver();
+}
+function showOver() {
+  const code = findCode($('edName').value), qty = parseInt($('edQty').value.replace(/[^\d]/g, ''), 10);
+  let msg = '';
+  if (qty && canJudge(code) && ED.date >= D.today) {
+    const left = leftBefore(code, ED.id), extra = over(qty, left), label = esc(unitOf(P[code]).label);
+    if (extra) msg = `${icon('warn', 14)}<span>${left > 0.5 ? `Chỉ còn thiếu ${fmt(left)} ${label}, dư ${fmt(extra)} ${label}` : `Món này không còn thiếu, dư ${fmt(extra)} ${label}`}. Vẫn lưu được.</span>`;
+  }
+  $('edOver').innerHTML = msg;
 }
 function renderNoteChips() {
   const all = [...new Set([...S.notes.filter(Boolean), ...ED.note])];
@@ -168,6 +241,7 @@ function openEditor(date, kip, id, code, insert) {
   $('edDelete').hidden = !it;
   onProduct(!it);
   if (it) $('edQty').value = fmt(it.qty);
+  showOver();
   renderNoteChips();
   $('editor').showModal();
 }
@@ -190,16 +264,6 @@ function saveEditor() {
   if (!ED.id) S.items.push(item);
   S.undo = null;
   $('editor').close(); render();
-}
-
-/* ---- danh muc tiet trung, ghi chu, mau ---- */
-function renderCatalog() {
-  $('sterilBody').innerHTML = S.steril.map((x, i) => `<tr><td>${esc(x.name)}</td><td>${FAC[x.nm]}</td><td><input data-steril="${i}" value="${esc(x.prog)}" aria-label="Tiệt trùng ${esc(x.name)} ${FAC[x.nm]}"></td></tr>`).join('');
-  $('colorBody').innerHTML = Object.values(P).filter(p => p.ran.length || S.colors[p.code]).sort((a, b) => a.name.localeCompare(b.name, 'vi')).map(p => {
-    const x = S.colors[p.code] || { c: '', row: false };
-    return `<tr><td>${esc(p.name)}</td><td><select data-color="${p.code}" aria-label="Màu ${esc(p.name)}">${Object.entries(COLORS).map(([k, t]) => `<option value="${k}"${k === x.c ? ' selected' : ''}>${t}</option>`).join('')}</select></td><td><input type="checkbox" data-row="${p.code}"${x.row ? ' checked' : ''} aria-label="Tô cả dòng ${esc(p.name)}"></td></tr>`;
-  }).join('');
-  $('noteList').innerHTML = S.notes.map((n, i) => `<div class="note-row"><div class="nn-input-wrap nn-input-sm" style="flex:1"><input class="nn-input" data-notei="${i}" value="${esc(n)}" aria-label="Ghi chú ${i + 1}"></div><button class="nn-btn nn-btn-ghost nn-btn-sm" data-notedel="${i}">Bỏ</button></div>`).join('');
 }
 
 /* ---- doi lich trong mot cot kip: don den ngay trong dau tien, bo qua ngay nghi va ca may hu ---- */
@@ -329,13 +393,17 @@ $('board').addEventListener('drop', e => {
   } else if (type === 'code' && P[val]) {
     const qty = defaultQty(val, fac);
     if (qty === '') { openEditor(date, kip, null, val); return; }
+    const extra = canJudge(val) && date >= D.today ? over(qty, leftBefore(val)) : 0;
     S.items.push({ id: crypto.randomUUID(), date, kip, code: val, name: '', qty, lot: '', note: '', steril: null });
-    render(); toast(`Đã xếp ${P[val].name} ${fmt(qty)} vào KIP ${kip}. Bấm vào ô để sửa.`);
+    render(); toast(`Đã xếp ${P[val].name} ${fmt(qty)} vào KIP ${kip}.${extra ? ` Dư ${fmt(extra)} so với phần còn thiếu.` : ''} Bấm vào ô để sửa.`);
   }
 });
 $('edName').addEventListener('input', () => onProduct(true));
 $('edSteril').addEventListener('input', () => { ED.sterilTouched = true; });
-$('qtyChips').onclick = e => { if (e.target.dataset.qty) $('edQty').value = fmt(+e.target.dataset.qty); };
+$('qtyChips').onclick = e => { if (e.target.dataset.qty) { $('edQty').value = fmt(+e.target.dataset.qty); showOver(); } };
+$('edQty').addEventListener('input', showOver);
+$('list').addEventListener('click', e => { const code = e.target.closest('[data-calc]')?.dataset.calc; if (code) openCalc(code); });
+$('calcClose').onclick = () => $('calc').close();
 $('noteChips').onclick = e => {
   const n = e.target.dataset.note; if (!n) return;
   ED.note.has(n) ? ED.note.delete(n) : ED.note.add(n); renderNoteChips();
@@ -344,19 +412,3 @@ $('edSave').onclick = saveEditor;
 $('edCancel').onclick = () => $('editor').close();
 $('edDelete').onclick = () => { S.undo = null; S.items = S.items.filter(x => x.id !== ED.id); $('editor').close(); render(); toast('Đã xóa lệnh'); };
 $('editor').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); saveEditor(); } });
-$('openCat').onclick = () => { renderCatalog(); $('catalog').showModal(); };
-$('catClose').onclick = () => $('catalog').close();
-$('catalog').addEventListener('close', () => { S.notes = S.notes.map(s => s.trim()).filter(Boolean); render(); });
-$('catalog').addEventListener('input', e => {
-  if (e.target.dataset.steril !== undefined) S.steril[+e.target.dataset.steril].prog = e.target.value;
-  if (e.target.dataset.notei !== undefined) S.notes[+e.target.dataset.notei] = e.target.value;
-  save();
-});
-$('catalog').addEventListener('change', e => {
-  const code = e.target.dataset.color || e.target.dataset.row; if (!code) return;
-  const x = S.colors[code] || (S.colors[code] = { c: '', row: false });
-  if (e.target.dataset.color) x.c = e.target.value; else x.row = e.target.checked;
-  save();
-});
-$('noteList').onclick = e => { if (e.target.dataset.notedel !== undefined) { S.notes.splice(+e.target.dataset.notedel, 1); renderCatalog(); save(); } };
-$('addNote').onclick = () => { S.notes.push(''); renderCatalog(); $('noteList').querySelector(`[data-notei="${S.notes.length - 1}"]`).focus(); };
