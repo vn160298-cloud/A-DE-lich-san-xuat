@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Lịch sản xuất tuần</title>
+<link rel="icon" href="assets/nutrinest-logo.png">
+<link rel="stylesheet" href="css/nutrinest.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body data-dept="sanxuat">
+<header class="nn-header">
+  <div class="nn-header-logo"><img src="assets/nutrinest-logo.png" alt="NutriNest"></div>
+  <div class="nn-header-title">
+    <span class="nn-header-dept">SX</span>
+    <span class="nn-header-app">Lịch sản xuất tuần</span>
+  </div>
+  <div class="nn-header-end"><button class="acct" id="acct" hidden></button></div>
+</header>
+
+<div id="boot" role="status">Đang mở…</div>
+
+<div id="login" class="login-wrap" hidden>
+  <form class="login" id="loginForm" novalidate>
+    <h1>Đăng nhập</h1>
+    <div class="nn-field"><label class="nn-label" for="lCode">Mã nhân viên</label><div class="nn-input-wrap nn-input-lg"><input class="nn-input" id="lCode" autocomplete="off" autocapitalize="characters"></div></div>
+    <div class="nn-field"><label class="nn-label" for="lPin">PIN (4 đến 6 số)</label><div class="nn-input-wrap nn-input-lg"><input class="nn-input" id="lPin" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
+    <label class="show-pin"><input type="checkbox" id="lShow"> Hiện PIN</label>
+    <div id="lErr" role="alert"></div>
+    <button class="nn-btn nn-btn-primary nn-btn-lg" type="submit">Đăng nhập</button>
+    <div class="card-meta">Quên PIN: báo Quản trị đặt lại.</div>
+  </form>
+</div>
+
+<div id="app" hidden>
+
+<nav class="views" id="views" role="tablist">
+  <button role="tab" data-view="plan">Lịch tuần</button>
+  <button role="tab" data-view="nvl">NVL thiếu <span id="nvlTab"></span></button>
+  <button role="tab" data-view="slip">Phiếu xuất</button>
+  <button role="tab" data-view="load">Nạp file</button>
+  <button role="tab" data-view="users">Tài khoản</button>
+</nav>
+
+<div id="viewPlan">
+<div class="bar">
+  <span class="weeknav">
+    <button class="nn-btn nn-btn-secondary nn-btn-sm" id="prev" aria-label="Tuần trước">‹</button>
+    <span class="week" id="weekTitle"></span>
+    <button class="nn-btn nn-btn-secondary nn-btn-sm" id="next" aria-label="Tuần sau">›</button>
+  </span>
+  <span class="seg" id="facSeg">
+    <button data-f="all">Cả 2 nhà máy</button><button data-f="LL">Lò Lu</button><button data-f="BC">Bình Chiểu</button>
+  </span>
+  <span class="grow"></span>
+  <button class="nn-btn nn-btn-secondary nn-btn-sm" id="undoShift" hidden>Hoàn tác đổi lịch</button>
+  <button class="nn-btn nn-btn-secondary nn-btn-sm" id="openCat">Danh mục tiệt trùng, ghi chú, màu</button>
+  <button class="nn-btn nn-btn-ghost nn-btn-sm" id="clearWeek">Xóa tuần này</button>
+</div>
+<div class="status-line" id="dataLine"></div>
+
+<main class="layout">
+  <div class="board-wrap"><table class="board" id="board"></table></div>
+  <aside aria-label="Bán thành phẩm đang thiếu">
+    <div class="side-head">
+      <h2>Bán thành phẩm đang thiếu</h2>
+      <div class="counts" id="counts"></div>
+      <label><input type="checkbox" id="showAll"> Xem tất cả sản phẩm</label>
+      <div class="card-meta side-hint">Kéo thẻ thả vào ô ca để xếp.</div>
+    </div>
+    <div class="side-list" id="list"></div>
+  </aside>
+</main>
+</div>
+
+<div id="viewNvl" hidden>
+  <div class="bar">
+    <span class="seg" id="modeSeg">
+      <button data-m="board">Theo lịch đã xếp</button><button data-m="month">Cả nhu cầu tháng</button>
+    </span>
+    <span class="send-opts"><label><input type="checkbox" id="nvlAll"> Xem cả mã đủ</label></span>
+    <span class="grow"></span>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="openSend">Gửi mua hàng</button>
+  </div>
+  <div class="nvl">
+    <div class="card-meta" id="nvlScope"></div>
+    <div class="counts-row" id="nvlCounts"></div>
+    <div id="nvlWarn"></div>
+    <div class="nn-table-wrap"><table class="nn-table">
+      <thead><tr><th>Tình trạng</th><th>Mã</th><th>Nguyên liệu, bao bì</th><th>ĐVT</th><th class="num">Cần</th><th class="num">Tồn đạt</th><th class="num">Chờ kiểm</th><th class="num">Thiếu</th><th>Thiếu từ ngày</th></tr></thead>
+      <tbody id="nvlBody"></tbody>
+    </table></div>
+  </div>
+</div>
+
+<div id="viewSlip" hidden>
+  <div class="bar">
+    <span class="weeknav">
+      <button class="nn-btn nn-btn-secondary nn-btn-sm" id="sPrev" aria-label="Tuần trước">‹</button>
+      <span class="week" id="sWeek"></span>
+      <button class="nn-btn nn-btn-secondary nn-btn-sm" id="sNext" aria-label="Tuần sau">›</button>
+    </span>
+    <span class="seg" id="sFac"><button data-f="LL">Lò Lu</button><button data-f="BC">Bình Chiểu</button></span>
+    <span class="slip-range"><select id="sDay" aria-label="Phạm vi phiếu"></select></span>
+    <span class="grow"></span>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="sShare" hidden>Chia sẻ</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="sPdf">Tải PDF</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="sPng">Tải ảnh</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="sCopy">Sao chép ảnh</button>
+  </div>
+  <div class="slip">
+    <div class="card-meta" id="slipMsg" role="status"></div>
+    <div class="slip-view"><img id="slipImg" alt="Phiếu kế hoạch sản xuất PD-FO-01" title="Bấm để phóng to, thu nhỏ"></div>
+    <details>
+      <summary>Phần cuối phiếu (người ký, ngày, lưu ý)</summary>
+      <div class="foot-grid">
+        <div class="nn-field"><label class="nn-label" for="fName">Quản đốc nhà máy</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="fName" autocomplete="off"></div></div>
+        <div class="nn-field"><label class="nn-label" for="fDate">Ngày lập phiếu</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="fDate" type="date"></div></div>
+        <div class="nn-field full"><label class="nn-label" for="fNotes">Lưu ý (mỗi dòng một ý)</label><textarea id="fNotes"></textarea></div>
+      </div>
+    </details>
+  </div>
+</div>
+
+<div id="viewLoad" hidden>
+  <div class="bar">
+    <span class="card-meta">Kho nạp 4 file mỗi sáng, nên xuất cùng một lúc.</span>
+    <span class="grow"></span>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="pick">Chọn file</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="confirmLoad" disabled>Xác nhận nạp</button>
+  </div>
+  <div class="load">
+    <div class="drop" id="drop" role="button" tabindex="0"><b>Kéo thả file Excel vào đây</b><span class="card-meta">App tự nhận ra loại file. File được đọc ngay trên máy, chỉ số liệu đã đọc được lưu lên.</span></div>
+    <input type="file" id="files" accept=".xlsx" multiple hidden>
+    <div id="loadMsg" role="status"></div>
+    <div class="load-grid" id="loadGrid"></div>
+    <div>
+      <div class="nn-label">Lịch sử nạp</div>
+      <div class="nn-table-wrap"><table class="nn-table"><thead><tr><th style="text-align:left">Loại</th><th style="text-align:left">File</th><th style="text-align:left">Nạp lúc</th><th style="text-align:left">Người nạp</th></tr></thead><tbody id="histBody"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<div id="viewUsers" hidden>
+  <div class="bar">
+    <span class="card-meta">Chỉ Quản trị thấy màn hình này.</span>
+    <span class="grow"></span>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="addUser">Thêm tài khoản</button>
+  </div>
+  <div class="users">
+    <div id="userMsg" role="status"></div>
+    <div class="nn-table-wrap"><table class="nn-table"><thead><tr><th>Mã NV</th><th>Họ tên</th><th>Vai trò</th><th>Nhà máy</th><th>Trạng thái</th><th>Thao tác</th></tr></thead><tbody id="userBody"></tbody></table></div>
+    <div><div class="nn-label">Nhật ký đăng nhập</div>
+      <div class="nn-table-wrap"><table class="nn-table"><thead><tr><th>Lúc</th><th>Mã NV</th><th>Kết quả</th></tr></thead><tbody id="logBody"></tbody></table></div></div>
+  </div>
+</div>
+</div>
+
+<dialog id="me">
+  <div class="dlg-head" id="meName"></div>
+  <div class="dlg-body"><div class="full card-meta" id="meInfo"></div><div class="full acct-actions"><button class="nn-btn nn-btn-secondary nn-btn-md" id="backup">Tải bản sao lưu (Excel)</button><div class="card-meta" id="backupMsg" role="status"></div></div></div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md left" id="meClose">Đóng</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="mePin">Đổi PIN</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="meOut">Đăng xuất</button>
+  </div>
+</dialog>
+
+<dialog id="pinDlg">
+  <div class="dlg-head" id="pinTitle"></div>
+  <div class="dlg-body">
+    <div class="nn-field full" id="pinOldBox"><label class="nn-label" for="pinOld">PIN đang dùng</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pinOld" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
+    <div class="nn-field full"><label class="nn-label" for="pinNew">PIN mới (4 đến 6 số)</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pinNew" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
+    <div class="nn-field full"><label class="nn-label" for="pinAgain">Nhập lại PIN mới</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="pinAgain" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></div></div>
+    <div class="full" id="pinErr" role="alert"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md left" id="pinCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="pinSave">Lưu PIN</button>
+  </div>
+</dialog>
+
+<dialog id="userDlg">
+  <div class="dlg-head">Thêm tài khoản</div>
+  <div class="dlg-body">
+    <div class="nn-field"><label class="nn-label" for="uCode">Mã nhân viên</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="uCode" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="uName">Họ tên</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="uName" autocomplete="off"></div></div>
+    <div class="nn-field"><label class="nn-label" for="uRole">Vai trò</label><div class="nn-input-wrap nn-input-md"><select class="nn-input" id="uRole"><option value="plan">Kế hoạch</option><option value="kho">Kho</option><option value="pack">Đóng gói</option><option value="admin">Quản trị</option></select></div></div>
+    <div class="nn-field" id="uFacBox"><label class="nn-label" for="uFac">Nhà máy</label><div class="nn-input-wrap nn-input-md"><select class="nn-input" id="uFac"><option value="BC">Bình Chiểu</option><option value="LL">Lò Lu</option></select></div></div>
+    <div class="full" id="uErr" role="alert"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md left" id="uCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="uSave">Tạo tài khoản</button>
+  </div>
+</dialog>
+
+<dialog id="editor">
+  <div class="dlg-head" id="edTitle"></div>
+  <div class="dlg-body">
+    <div class="nn-field full">
+      <label class="nn-label" for="edName">Sản phẩm (chọn trong danh sách hoặc gõ tự do)</label>
+      <div class="nn-input-wrap nn-input-md"><input class="nn-input" id="edName" list="prodList" autocomplete="off" placeholder="Gõ tên hoặc mã"></div>
+      <div class="nn-field-msg" id="edProdMsg"></div>
+    </div>
+    <div class="nn-field full">
+      <label class="nn-label" for="edQty">Sản lượng</label>
+      <div class="nn-input-wrap nn-input-md"><input class="nn-input" id="edQty" inputmode="numeric" autocomplete="off"><span class="nn-input-unit" id="edUnit"></span></div>
+      <div class="chips" id="qtyChips"></div>
+    </div>
+    <div class="nn-field">
+      <label class="nn-label" for="edLot">Mã lô</label>
+      <div class="nn-input-wrap nn-input-md"><input class="nn-input nn-mono" id="edLot" autocomplete="off" placeholder="Nhập tự do"></div>
+    </div>
+    <div class="nn-field">
+      <label class="nn-label" for="edSteril">Chương trình tiệt trùng</label>
+      <div class="nn-input-wrap nn-input-md"><input class="nn-input" id="edSteril" autocomplete="off" placeholder="Tự điền theo danh mục"></div>
+    </div>
+    <div class="full">
+      <div class="nn-label">Ghi chú (bấm để chọn)</div>
+      <div class="chips" id="noteChips"></div>
+    </div>
+    <div class="nn-field full">
+      <label class="nn-label" for="edNote">Ghi chú thêm</label>
+      <div class="nn-input-wrap nn-input-md"><input class="nn-input" id="edNote" autocomplete="off"></div>
+    </div>
+    <details class="hand full" id="handBox">
+      <summary>Cột ghi tay trên phiếu (không bắt buộc)</summary>
+      <div class="hand-grid" id="handGrid"></div>
+    </details>
+  </div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-danger nn-btn-md left" id="edDelete">Xóa lệnh</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="edCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="edSave">Lưu vào ca</button>
+  </div>
+</dialog>
+
+<dialog id="catalog" class="wide">
+  <div class="dlg-head">Danh mục tiệt trùng, ghi chú và màu trên phiếu</div>
+  <div class="dlg-body">
+    <div class="full card-meta">Chương trình tiệt trùng chép sơ bộ từ phiếu tuần 36–52. Sửa trực tiếp, lịch sẽ tự cập nhật.</div>
+    <div class="full nn-table-wrap"><table class="nn-table cat-table">
+      <thead><tr><th style="text-align:left">Sản phẩm</th><th style="text-align:left">Nhà máy</th><th style="text-align:left">Chương trình tiệt trùng</th></tr></thead>
+      <tbody id="sterilBody"></tbody>
+    </table></div>
+    <div class="full"><div class="nn-label">Danh mục ghi chú</div><div id="noteList"></div>
+      <button class="nn-btn nn-btn-secondary nn-btn-sm" id="addNote">Thêm ghi chú</button></div>
+    <div class="full nn-label">Màu trên phiếu (tự tô theo sản phẩm)</div>
+    <div class="full nn-table-wrap"><table class="nn-table cat-table">
+      <thead><tr><th style="text-align:left">Sản phẩm</th><th style="text-align:left">Màu</th><th style="text-align:left">Tô cả dòng</th></tr></thead>
+      <tbody id="colorBody"></tbody>
+    </table></div>
+  </div>
+  <div class="dlg-foot"><button class="nn-btn nn-btn-primary nn-btn-md" id="catClose">Xong</button></div>
+</dialog>
+
+<dialog id="send" class="wide">
+  <div class="dlg-head">Danh sách NVL gửi mua hàng</div>
+  <div class="dlg-body">
+    <div class="full send-opts">
+      <label><input type="checkbox" id="incWait"> Kèm mã đủ nếu chờ kiểm đạt</label>
+      <label><input type="checkbox" id="incNone"> Kèm mã chưa có số liệu</label>
+    </div>
+    <div class="full card-meta" id="sendMsg" role="status"></div>
+    <div class="full"><img id="sendImg" alt="Ảnh danh sách NVL gửi mua hàng"></div>
+  </div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md left" id="sendClose">Đóng</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="copyImg">Sao chép ảnh</button>
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="saveImg">Tải ảnh</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="saveXlsx">Tải Excel</button>
+  </div>
+</dialog>
+
+<dialog id="cellMenu">
+  <div class="dlg-head" id="cellTitle"></div>
+  <div class="menu-body" id="cellBody"></div>
+  <div class="dlg-foot"><button class="nn-btn nn-btn-secondary nn-btn-md" id="cellClose">Đóng</button></div>
+</dialog>
+
+<dialog id="shift" class="wide">
+  <div class="dlg-head" id="shiftTitle"></div>
+  <div class="shift-body" id="shiftBody"></div>
+  <div class="dlg-foot">
+    <button class="nn-btn nn-btn-secondary nn-btn-md" id="shiftCancel">Hủy</button>
+    <button class="nn-btn nn-btn-primary nn-btn-md" id="shiftOk">Xác nhận đổi lịch</button>
+  </div>
+</dialog>
+
+<datalist id="prodList"></datalist>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script src="js/config.js"></script>
+<script src="js/vendor/supabase.js"></script>
+<script src="js/core.js"></script>
+<script src="js/xlsx.js"></script>
+<script src="js/logic.js"></script>
+<script src="js/db.js"></script>
+<script src="js/plan.js"></script>
+<script src="js/nvl.js"></script>
+<script src="js/slip.js"></script>
+<script src="js/load.js"></script>
+<script src="js/account.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
