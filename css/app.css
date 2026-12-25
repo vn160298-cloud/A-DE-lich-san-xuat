@@ -132,7 +132,7 @@ details.hand .hand-grid { display: grid; grid-template-columns: 1fr 1fr; gap: va
 .users { padding: 0 var(--space-4) var(--space-6); display: flex; flex-direction: column; gap: var(--space-3); }
 .users .nn-table th { text-align: left; }
 .users .acts { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-.ro .add, .ro #clearWeek, .ro #openCat, .ro .side-hint { display: none; }
+.ro .add, .ro #clearWeek, .ro .side-hint { display: none; }
 .ro .item, .ro .card { cursor: default; }
 
 /* ---- doi lich ---- */
@@ -201,3 +201,29 @@ details.hand .hand-grid { display: grid; grid-template-columns: 1fr 1fr; gap: va
 .status-line .warn { display: inline-flex; gap: var(--space-1); align-items: center; color: var(--warning); font-weight: 600; }
 #boot { padding: var(--space-8) var(--space-4); text-align: center; color: var(--ink-muted); }
 .acct-actions { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* ---- cach tinh, canh bao du, danh muc ---- */
+.warnline { display: flex; align-items: flex-start; gap: var(--space-1); color: var(--warning); font-weight: 600; font-size: 12px; line-height: 17px; }
+.warnline svg { margin-top: 2px; }
+.over-msg { color: var(--warning); font-weight: 600; }
+.over-msg:empty { display: none; }
+.link { font: inherit; font-size: 12px; line-height: 17px; font-weight: 600; background: none; border: 0; padding: var(--space-1) 0 0; color: var(--dept); cursor: pointer; text-decoration: underline; }
+.calc th, .calc td { text-align: left; vertical-align: top; padding: var(--space-1) var(--space-2); font-size: 13px; line-height: 18px; }
+.calc .num { text-align: right; font-variant-numeric: tabular-nums; }
+.calc tr.sum td { font-weight: 700; background: var(--surface-sunken); }
+.calc tr.cross td { background: var(--danger-soft); }
+.shift-body .nn-table-wrap, .dlg-body .nn-table-wrap { flex: none; max-width: 100%; }
+.cat .nn-table th { text-align: left; }
+.cat .nn-table td { vertical-align: top; padding: var(--space-2) var(--space-3); }
+.cat .nn-table-wrap { overflow-x: auto; }
+.cat textarea { width: 100%; min-height: 120px; font: inherit; font-size: 14px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); padding: var(--space-2) var(--space-3); }
+.cat-find { display: inline-flex; min-width: 220px; }
+.cat-find .nn-input-wrap { flex: 1; }
+.cat-table td { padding: var(--space-1); }
+.bom-table { min-width: 560px; }
+.bom-table td:nth-child(1) { width: 112px; }
+.bom-table td:nth-child(3) { width: 84px; }
+.bom-table td:nth-child(4) { width: 110px; }
+@media (max-width: 700px) { .cat-find { width: 100%; } }
+
+.cat-table .bCode, .cat-table .rCode { min-width: 104px; }
