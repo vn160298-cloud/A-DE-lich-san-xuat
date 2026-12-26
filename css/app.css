@@ -33,7 +33,7 @@ td.off { background: var(--warning-soft); text-align: center; vertical-align: mi
 .item .warnline { display: flex; align-items: center; gap: var(--space-1); color: var(--warning); font-weight: 600; }
 .add { display: block; width: 100%; font: inherit; font-size: 13px; font-weight: 600; background: transparent; border: 1px dashed var(--line-strong); color: var(--ink-muted); border-radius: var(--radius-md); padding: 2px; cursor: pointer; }
 .add:hover { color: var(--dept); border-color: var(--dept); }
-.past td.day::after { content: "Đã qua, không trừ"; display: block; color: var(--ink-muted); font-size: 12px; margin-top: var(--space-1); }
+.past td.day::after { content: "Đã qua"; display: block; color: var(--ink-muted); font-size: 12px; margin-top: var(--space-1); }
 .total td { background: var(--surface-sunken); font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
 .total td:first-child { text-align: left; }
 
@@ -227,3 +227,21 @@ details.hand .hand-grid { display: grid; grid-template-columns: 1fr 1fr; gap: va
 @media (max-width: 700px) { .cat-find { width: 100%; } }
 
 .cat-table .bCode, .cat-table .rCode { min-width: 104px; }
+
+/* ---- don gap, thanh pham ---- */
+.side-head > .nn-btn { margin-bottom: var(--space-2); }
+.rush { border: 2px solid var(--danger); border-radius: var(--radius-md); padding: var(--space-2); margin-bottom: var(--space-3); background: var(--danger-soft); }
+.rush h3 { margin: 0 0 var(--space-1); font-size: 15px; line-height: 22px; display: flex; gap: var(--space-1); align-items: center; color: var(--danger); }
+.rush-row { display: flex; gap: var(--space-2); justify-content: space-between; align-items: flex-start; padding: var(--space-1) 0; border-top: 1px solid var(--line-strong); font-size: 13px; line-height: 18px; }
+.rush-acts { display: flex; flex-direction: column; gap: var(--space-1); flex: none; }
+.rush .card { margin: var(--space-2) 0 0; }
+#viewTp .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+/* ---- dong goi, moc ton ---- */
+.past.counted td.day::after { content: "Đã chạy, cộng vào tồn"; }
+.pack-form { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: flex-end; }
+.pack-form .nn-field { flex: 1 1 240px; min-width: 0; }
+#viewDg .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.cut-box { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; border: 2px solid var(--dept); border-radius: var(--radius-md); padding: var(--space-3); background: var(--dept-soft); font-weight: 600; font-size: 14px; }
+.cut-box select { font: inherit; font-size: 14px; height: var(--control-md); border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); padding: 0 var(--space-2); }
+
