@@ -6,8 +6,8 @@ const KIPS = [
   { k: 'C', fac: 'BC', ca: 1 }, { k: 'D', fac: 'BC', ca: 2 }
 ];
 const FAC = { LL: 'Lò Lu', BC: 'Bình Chiểu' };
-const RANK = { 'Khẩn': 1, 'Cao': 2, 'Thường': 3, 'Thấp': 4 };
-const TONE = { 'Khẩn': ['danger', 'warn'], 'Cao': ['warning', 'warn'], 'Thường': ['success', 'hold'], 'Thấp': ['info', 'info'] };
+const RANK = { 'Đơn gấp': 0, 'Rất gấp': 1, 'Gấp': 2, 'Chưa gấp': 3 };
+const TONE = { 'Đơn gấp': ['danger', 'warn'], 'Rất gấp': ['danger', 'warn'], 'Gấp': ['warning', 'warn'], 'Chưa gấp': ['info', 'info'] };
 const HAND = [['status', 'Tình trạng đơn'], ['loss', 'Số lượng hao hụt'], ['actual', 'Số lượng sản xuất thực'], ['nest', 'Tỷ lệ nguyên liệu yến'], ['sign', 'Ký xác nhận']];
 const PATHS = {
   pass: ['M5 12.5l4.5 4.5L19 7.5'],
@@ -38,9 +38,9 @@ const unitOf = p => p && p.unit === 'Gram' ? { label: 'kg', f: 1000 } : { label:
 
 // vai tro va quyen (Supabase chan bang RLS; o day chi an nut)
 const ROLES = {
-  admin: { name: 'Quản trị', tabs: ['plan', 'nvl', 'slip', 'load', 'catalog', 'users'], edit: true, send: true },
-  plan: { name: 'Kế hoạch', tabs: ['plan', 'nvl', 'slip', 'load', 'catalog'], edit: true, send: true },
-  kho: { name: 'Kho', tabs: ['load', 'plan', 'nvl'], edit: false, send: false },
+  admin: { name: 'Quản trị', tabs: ['plan', 'tp', 'dg', 'nvl', 'slip', 'load', 'catalog', 'users'], edit: true, send: true, rush: true },
+  plan: { name: 'Kế hoạch', tabs: ['plan', 'tp', 'nvl', 'slip', 'load', 'catalog'], edit: true, send: true, rush: true },
+  kho: { name: 'Kho', tabs: ['load', 'plan', 'tp', 'nvl'], edit: false, send: false, rush: true },
   pack: { name: 'Đóng gói', tabs: ['plan', 'slip'], edit: false, send: false }
 };
 const COLORS = { '': 'Không tô', cam: 'Cam', xanh: 'Xanh lá', xanhdam: 'Xanh đậm' };

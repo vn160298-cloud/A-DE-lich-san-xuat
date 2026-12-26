@@ -10,7 +10,7 @@ const NVL_ST = {
 const NVL_RANK = { short: 0, wait: 1, none: 2, ok: 3 };
 // lenh tinh NVL: tu hom nay, khong tinh ngay nghi, xep theo ngay roi ca
 function datedLines() {
-  return S.items.filter(it => it.date >= D.today && !isOff(it.date))
+  return S.items.filter(it => it.date >= D.today && !isOff(it.date) && afterLine(D.cuts.nvl, it))
     .sort((a, b) => a.date.localeCompare(b.date) || KIPS.find(k => k.k === a.kip).ca - KIPS.find(k => k.k === b.kip).ca);
 }
 function nvlCalc(mode) {
@@ -96,7 +96,8 @@ function openNvlCalc(code) {
     <div class="nn-label">2. So với tồn kho (${unit})</div>
     <div class="nn-table-wrap"><table class="nn-table calc"><tbody>
       ${line('Cần', q(x.need))}
-      ${line('Tồn đạt', x.has ? '− ' + q(x.ok) : 'không có trong file tồn')}
+      ${x.has && x.spent ? line('Tồn đạt trong file', q(x.fileOk)) + line('Đã dùng cho lệnh đã chạy từ lúc xuất file', q(x.spent)) : ''}
+      ${line(x.spent ? 'Tồn đạt hiện tại' : 'Tồn đạt', x.has ? '− ' + q(x.ok) : 'không có trong file tồn')}
       ${x.has ? line(x.short > 0 ? 'Thiếu' : 'Còn dư', q(x.short > 0 ? x.short : x.ok - x.need), 'sum') + line('Đang chờ kiểm (chưa tính)', q(x.wait)) : ''}
     </tbody></table></div>
     <div class="card-meta">Dòng tô màu là lệnh đầu tiên vượt tồn đạt, tức ngày bắt đầu thiếu. ${scopeText(datedLines())} Chưa tính hàng đang về.</div>`;

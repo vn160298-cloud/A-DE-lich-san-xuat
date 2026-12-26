@@ -45,7 +45,18 @@ async function openXlsx(buf) {
     }
     return out;
   }
-  return { sheets: Object.keys(sheets), rows };
+  // ngay lam moi Pivot (cu nhat neu co nhieu pivot), de biet so ton trong file con moi khong
+  async function pivotDate() {
+    const out = [];
+    for (const name of Object.keys(files).filter(n => /^xl\/pivotCache\/pivotCacheDefinition\d+\.xml$/.test(n))) {
+      const tag = ((await read(name)).match(/<pivotCacheDefinition\b[^>]*>/) || [''])[0];
+      const serial = +attr(tag, 'refreshedDate'), text = attr(tag, 'refreshedDateIso');
+      if (serial) out.push(new Date(Date.UTC(1899, 11, 30) + Math.floor(serial) * 864e5).toISOString().slice(0, 10));
+      else if (text) out.push(text.slice(0, 10));
+    }
+    return out.sort()[0] || null;
+  }
+  return { sheets: Object.keys(sheets), rows, pivotDate };
 }
 
 // tep xlsx toi thieu: zip khong nen + 5 phan XML

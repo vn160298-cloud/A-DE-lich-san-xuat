@@ -2,7 +2,6 @@
 // Man hinh nap file: doc, kiem, so voi so dang dung, xac nhan.
 const staged = {};   // loai -> { name, size, at, result | error, month, report, template }
 let loadBusy = 0;
-const nextMonthCol = () => { const d = new Date(todayISO() + 'T00:00:00Z'); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); return `FC ${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear()).slice(2)}`; };
 // danh muc chi hien o day khi nap lan dau, hoac Quan tri vua chon file danh muc (tab Danh muc > Nap tu Excel)
 const myKinds = () => ME.role === 'admin' && (!D.hasCatalog || staged.catalog) ? ['catalog', 'don', 'BC', 'LL', 'nvl'] : ['don', 'BC', 'LL', 'nvl'];
 
@@ -18,13 +17,10 @@ async function readFile(file) {
       entry.result = await parseCatalog(wb);
       entry.withSettings = !server.settingsRev;
       entry.withSchedule = !S.loads.catalog && !!entry.result.data.schedule.length;   // chi tu nhap lich o lan nap dau
-    } else if (wb.sheets.includes('Report') && wb.sheets.includes('Template')) {
+    } else if (wb.sheets.includes('Report')) {
       kind = 'don';
       needCatalog();
-      entry.report = await wb.rows('Report'); entry.template = await wb.rows('Template');
-      const months = fcCols(entry.report[0]);
-      entry.month = months.includes(nextMonthCol()) ? nextMonthCol() : months[months.length - 1];
-      entry.result = parseOrders(entry.report, entry.template, entry.month);
+      entry.result = parseOrders(await wb.rows('Report'), await wb.pivotDate(), todayISO());
     } else if (wb.sheets.includes('Default')) {
       const rows = await wb.rows('Default'), head = (rows[0] || []).map(clean), iCode = head.indexOf('MÃ HÀNG');
       if (iCode < 0) throw new Error('Sheet Default không có cột MÃ HÀNG.');
@@ -37,7 +33,7 @@ async function readFile(file) {
         needCatalog();
         entry.result = parseBtp(rows, kind);
       } else { kind = 'nvl'; needCatalog(); entry.result = parseNvl(rows); }
-    } else throw new Error('Không nhận ra file: cần sheet Default, hoặc Report và Template, hoặc file danh mục.');
+    } else throw new Error('Không nhận ra file: cần sheet Default, hoặc sheet Report, hoặc file danh mục.');
   } catch (e) {
     return { kind, entry, error: e.message || 'Không đọc được file.' };
   }
@@ -63,6 +59,9 @@ async function addFiles(list) {
   renderLoad(msgs);
 }
 const good = x => x && !x.error && !x.result.checks.some(c => c.level === 'error');
+const STOCK_KINDS = ['don', 'BC', 'LL', 'nvl'];
+// so trong file da gom san luong cua ngay xuat file toi ca nao
+let loadCut = '';
 const LV = { error: ['danger', 'fail'], warn: ['warning', 'warn'], info: ['info', 'info'] };
 
 function fileCard(kind) {
@@ -76,7 +75,6 @@ function fileCard(kind) {
     if (x.error) body += `<div class="check"><span class="nn-tone-danger">${icon('fail')}</span><span>${esc(x.error)}</span></div>`;
     else {
       const r = x.result;
-      if (kind === 'don') body += `<div class="check">Tính thiếu theo dự báo <select id="monthSel" aria-label="Tháng dự báo">${r.months.map(m => `<option${m === x.month ? ' selected' : ''}>${esc(m)}</option>`).join('')}</select></div>`;
       body += `<dl class="stats">${r.stats.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
       body += r.checks.map(c => `<div class="check"><span class="nn-tone-${LV[c.level][0]}">${icon(LV[c.level][1])}</span><div>${esc(c.text)}${c.detail.length ? `<details><summary>${c.detail.length} dòng</summary><ul>${c.detail.map(d => `<li>${esc(d)}</li>`).join('')}</ul></details>` : ''}</div></div>`).join('');
       if (kind === 'catalog') {
@@ -96,7 +94,13 @@ function renderLoad(msgs) {
   if (msgs) $('loadMsg').innerHTML = msgs.map(m => `<div class="check"><span class="nn-tone-warning">${icon('warn')}</span><span>${esc(m)}</span></div>`).join('');
   $('loadGrid').innerHTML = myKinds().map(fileCard).join('');
   const ready = Object.keys(staged).filter(k => good(staged[k])).length;
-  $('confirmLoad').disabled = !ready || loadBusy > 0;
+  const stock = STOCK_KINDS.filter(k => good(staged[k]));
+  $('cutBox').hidden = !stock.length;
+  if (stock.length) {
+    $('cutLabel').textContent = `File xuất ngày ${dm(localDate(Math.max(...stock.map(k => staged[k].at))))}: số trong file đã gồm sản xuất của ngày đó chưa?`;
+    $('cutSel').value = loadCut;
+  }
+  $('confirmLoad').disabled = !ready || loadBusy > 0 || (stock.length > 0 && loadCut === '');
   $('confirmLoad').textContent = ready ? `Xác nhận nạp ${ready} file` : 'Xác nhận nạp';
   $('histBody').innerHTML = S.history.map(l => `<tr><td>${KINDS[l.kind]}</td><td>${esc(l.file_name)}</td><td>${stamp(l.created_at)}</td><td>${esc(l.by_name)}</td></tr>`).join('') || '<tr><td colspan="4">Chưa có lần nạp nào.</td></tr>';
 }
@@ -133,10 +137,12 @@ async function confirmLoad() {
   try {
     for (const kind of ready) {
       const x = staged[kind];
-      await DB.addLoad({ kind, file_name: x.name, file_size: x.size, file_time: new Date(x.at).toISOString(), data: x.result.data });
+      const data = STOCK_KINDS.includes(kind) ? { ...x.result.data, cut: Number(loadCut) } : x.result.data;
+      await DB.addLoad({ kind, file_name: x.name, file_size: x.size, file_time: new Date(x.at).toISOString(), data });
       delete staged[kind];
       n++;
     }
+    if (!STOCK_KINDS.some(k => staged[k])) loadCut = '';
     await reload();
     if (catalog) {
       const weeks = importCatalog(catalog);
@@ -162,11 +168,7 @@ $('viewLoad').addEventListener('dragleave', e => { if (!$('viewLoad').contains(e
 $('viewLoad').addEventListener('drop', e => { e.preventDefault(); $('drop').classList.remove('over'); addFiles([...e.dataTransfer.files]); });
 $('loadGrid').addEventListener('click', e => { const k = e.target.closest('[data-drop]')?.dataset.drop; if (k) { delete staged[k]; renderLoad([]); } });
 $('loadGrid').addEventListener('change', e => {
-  if (e.target.dataset.opt) { staged.catalog[e.target.dataset.opt] = e.target.checked; return; }
-  if (e.target.id !== 'monthSel') return;
-  const x = staged.don;
-  x.month = e.target.value;
-  x.result = parseOrders(x.report, x.template, x.month);
-  renderLoad();
+  if (e.target.dataset.opt) staged.catalog[e.target.dataset.opt] = e.target.checked;
 });
 $('confirmLoad').onclick = confirmLoad;
+$('cutSel').onchange = e => { loadCut = e.target.value; renderLoad(); };

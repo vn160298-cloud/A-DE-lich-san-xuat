@@ -23,12 +23,15 @@ function orderNumbers() {
   return out;
 }
 
-// da xep tu hom nay tro di (ngay da qua coi nhu da nam trong file ton)
+// lenh con phai chay: tu hom nay, sau luc xuat file ton BTP cua nha may do (lenh da qua da cong vao ton)
+function btpLines() {
+  return S.items.filter(it => it.date >= D.today && !isOff(it.date) && afterLine(D.cuts[facOf(it.kip)], it))
+    .sort((a, b) => a.date.localeCompare(b.date) || KIPS.find(k => k.k === a.kip).ca - KIPS.find(k => k.k === b.kip).ca);
+}
 function scheduled() {
   const out = {};
-  for (const it of S.items) {
-    if (!it.code || !P[it.code] || it.date < D.today || isOff(it.date)) continue;
-    out[it.code] = (out[it.code] || 0) + it.qty * unitOf(P[it.code]).f;
+  for (const it of btpLines()) {
+    if (it.code && P[it.code]) out[it.code] = (out[it.code] || 0) + it.qty * unitOf(P[it.code]).f;
   }
   return out;
 }
@@ -39,13 +42,13 @@ const over = (qty, left) => qty - left > 0.5 ? qty - left : 0;
 // con phai lam (don vi tren phieu) neu khong tinh lenh dang xet
 function leftBefore(code, skipId) {
   const p = P[code], f = unitOf(p).f;
-  const done = datedLines().reduce((a, it) => a + (it.code === code && it.id !== skipId ? it.qty * f : 0), 0);
+  const done = btpLines().reduce((a, it) => a + (it.code === code && it.id !== skipId ? it.qty * f : 0), 0);
   return Math.max(0, p.need - p.stockBC - p.stockLL - done) / f;
 }
 // phan du cua tung lenh, tinh lan luot theo ngay va ca
 function excessByLine() {
   const left = {}, out = {};
-  for (const it of datedLines()) {
+  for (const it of btpLines()) {
     if (!canJudge(it.code)) continue;
     const p = P[it.code];
     left[it.code] ??= Math.max(0, p.need - p.stockBC - p.stockLL) / unitOf(p).f;
@@ -72,6 +75,20 @@ function overNote(p, sch) {
 }
 const prBadge = pr => pr ? `<span class="nn-status nn-tone-${TONE[pr][0]}">${icon(TONE[pr][1])}${pr}</span>` : '';
 
+// muc gap con lai: ton BTP va lich da xep tu hom nay phu cho thanh pham gap truoc (src da xep san theo do gap)
+function levelsLeft(p, sch) {
+  let have = p.stockBC + p.stockLL + (sch[p.code] || 0), days = null;
+  const by = {};
+  for (const s of p.src) {
+    const take = Math.min(have, s.btp);
+    have -= take;
+    if (s.btp - take <= 0.5) continue;
+    by[s.pr] = (by[s.pr] || 0) + s.btp - take;
+    if (s.days !== null && (days === null || s.days < days)) days = s.days;
+  }
+  return { by, days, level: Object.keys(RANK).find(k => by[k]) || null };
+}
+
 /* ---- bang lich ---- */
 function renderBoard() {
   const start = S.week;
@@ -87,7 +104,8 @@ function renderBoard() {
   const totals = {};
   for (let i = 0; i < 7; i++) {
     const date = addDays(start, i), off = isOff(date);
-    h += `<tr class="${date < D.today ? 'past' : ''}"><td class="day"><b>${DOW[i]}</b>${dm(date)}`;
+    const counted = ['BC', 'LL'].some(f => D.cuts[f] && date >= D.cuts[f].date);
+    h += `<tr class="${date < D.today ? (counted ? 'past counted' : 'past') : ''}"><td class="day"><b>${DOW[i]}</b>${dm(date)}`;
     if (!off) h += facs.map(f => `<div class="lenh">Lệnh ${f}<input inputmode="numeric" data-order="${date}|${f}" value="${esc(nums[date + '|' + f] ?? '')}" aria-label="Lệnh sản xuất ${FAC[f]} ngày ${dm(date)}"></div>`).join('');
     h += `<label class="off-toggle"><input type="checkbox" data-off="${date}" ${off ? 'checked' : ''}>Nghỉ</label></td>`;
     if (off) { h += `<td class="off" colspan="${kips.length}">OFF</td></tr>`; continue; }
@@ -125,18 +143,23 @@ function renderBoard() {
 
 /* ---- danh sach thieu ---- */
 function card(p, sch) {
-  const u = unitOf(p), short = shortOf(p, sch), done = sch[p.code] || 0;
-  let badge = short > 0 ? prBadge(p.pr) : done && p.need > p.stockBC + p.stockLL
+  const u = unitOf(p), short = shortOf(p, sch), done = sch[p.code] || 0, now = levelsLeft(p, sch);
+  const split = Object.keys(RANK).filter(k => now.by[k]).map(k => `${k} ${fmt(now.by[k] / u.f)}`).join(' · ');
+  let badge = short > 0 ? prBadge(now.level || p.pr) : done && p.need > p.stockBC + p.stockLL
     ? `<span class="nn-status nn-tone-success">${icon('pass')}Đã xếp đủ</span>`
     : `<span class="nn-status nn-tone-info">${icon('pass')}Không thiếu</span>`;
-  const src = p.src.map(s => s.fc === null
+  const src = p.src.map(s => s.rush ? `<li><b>Đơn gấp</b> – ${esc(s.name)} (${esc(s.code)}): thêm ${fmt(s.short)} ${esc(s.unit)}</li>` : s.fc === null
     ? `<li>${esc(s.name)}: còn phải làm ${fmt(s.short)}, cần ${fmt(s.btp / u.f)} ${esc(u.label)}</li>`
-    : `<li><b>${s.pr}</b> – ${esc(s.name)} (${s.code}): thiếu ${fmt(s.short)} ${esc(s.unit)}, tồn đủ ${String(s.days).replace('.', ',')} ngày</li>`).join('');
+    : `<li><b>${s.pr}</b> – ${esc(s.name)} (${s.code}): thiếu ${fmt(s.short)} ${esc(s.unit)}, ${s.days === null ? 'chưa có số ngày tồn' : 'tồn đủ ' + String(s.days).replace('.', ',') + ' ngày'}</li>`).join('');
   return `<div class="card" draggable="true" tabindex="0" data-code="${p.code}">
     <div class="card-top"><span class="card-name">${esc(p.name)}</span>${badge}</div>
     <div class="card-short">${fmt(short / u.f)}<small>${esc(u.label)} còn thiếu</small></div>
     <div class="card-meta">Tồn BC ${fmt(p.stockBC / u.f)} · LL ${fmt(p.stockLL / u.f)} · Đã xếp ${fmt(done / u.f)}</div>
-    <div class="card-meta">${p.days === null ? '' : 'Thành phẩm còn đủ ' + String(p.days).replace('.', ',') + ' ngày · '}${p.ran.length ? 'Đã chạy ở ' + p.ran.map(f => FAC[f]).join(', ') : 'Chưa có trong phiếu'}</div>
+    ${p.parts.ran || p.parts.packed || p.parts.used ? `<div class="card-meta">Từ lúc nạp file: ${[p.parts.ran ? 'đã chạy +' + fmt(p.parts.ran / u.f) : '', p.parts.packed ? 'đóng gói −' + fmt(p.parts.packed / u.f) : '', p.parts.used ? 'làm BTP khác −' + fmt(p.parts.used / u.f) : ''].filter(Boolean).join(' · ')}</div>` : ''}
+    ${p.parts.negative ? warnLine(`Đóng gói nhiều hơn tồn ${fmt(p.parts.negative / u.f)} ${esc(u.label)}, kiểm lại số lệnh hoặc số đóng gói`) : ''}
+    ${split ? `<div class="card-meta">Theo mức: ${split}</div>` : ''}
+    <div class="card-meta">${now.days === null ? '' : 'Thành phẩm còn đủ ' + String(now.days).replace('.', ',') + ' ngày · '}${p.ran.length ? 'Đã chạy ở ' + p.ran.map(f => FAC[f]).join(', ') : 'Chưa có trong phiếu'}</div>
+    ${p.rush ? `<div class="card-meta"><b>Gồm đơn gấp ${fmt(p.rush / u.f)} ${esc(u.label)}</b></div>` : ''}
     ${overNote(p, sch)}
     ${src ? `<details><summary>Xem thành phẩm đang thiếu (${p.src.length})</summary><ul>${src}</ul></details>` : ''}
     ${p.src.length || done ? `<button type="button" class="link" data-calc="${esc(p.code)}">Cách tính</button>` : ''}
@@ -144,38 +167,50 @@ function card(p, sch) {
 }
 function openCalc(code) {
   const p = P[code], u = unitOf(p), n = v => fmt(v / u.f);
-  const lines = datedLines().filter(it => it.code === code);
+  const lines = btpLines().filter(it => it.code === code);
   const done = lines.reduce((a, it) => a + it.qty * u.f, 0), left = p.need - p.stockBC - p.stockLL - done;
-  const src = p.src.map(s => s.fc === null
-    ? `<tr><td colspan="4">${esc(s.name)}: còn phải làm ${fmt(s.short)} × ${numIn(s.k)}</td><td class="num">×</td><td class="num">${n(s.btp)}</td></tr>`
-    : `<tr><td>${esc(s.name)} <span class="card-meta">${s.code}</span></td><td class="num">${fmt(s.fc)}</td><td class="num">${fmt(s.stock)}</td><td class="num">${fmt(s.short)} ${esc(s.unit)}</td><td class="num">× ${numIn(s.k)}</td><td class="num">${n(s.btp)}</td></tr>`).join('');
+  const src = p.src.map(s => s.rush ? `<tr><td colspan="4">Đơn gấp còn lại: ${esc(s.name)} <span class="card-meta">${esc(s.code)}</span></td><td class="num">${fmt(s.short)} ${esc(s.unit)}</td><td class="num">× ${numIn(s.k)}</td><td class="num">${n(s.btp)}</td></tr>` : s.fc === null
+    ? `<tr><td colspan="5">${esc(s.name)}: còn phải làm ${fmt(s.short)} × ${numIn(s.k)}</td><td class="num">×</td><td class="num">${n(s.btp)}</td></tr>`
+    : `<tr><td>${esc(s.name)} <span class="card-meta">${s.code}</span></td><td class="num">${fmt(s.fc)}</td><td class="num">${fmt(s.stock)}</td><td class="num">${s.packed ? fmt(s.packed) : '—'}</td><td class="num">${fmt(s.short)} ${esc(s.unit)}</td><td class="num">× ${numIn(s.k)}</td><td class="num">${n(s.btp)}</td></tr>`).join('');
   const minus = (label, v) => `<tr><td>${label}</td><td class="num">− ${n(v)}</td></tr>`;
+  const x = p.parts, plus = (label, v) => `<tr><td>${label}</td><td class="num">+ ${n(v)}</td></tr>`;
+  const day = k => D.cuts[k] ? ` (file ngày ${dm(D.cuts[k].date)})` : ' (chưa nạp)';
+  const now = `<tr><td>Tồn trong file Bình Chiểu${day('BC')}</td><td class="num">${n(x.fileBC)}</td></tr><tr><td>Tồn trong file Lò Lu${day('LL')}</td><td class="num">${n(x.fileLL)}</td></tr>`
+    + (x.ran ? plus('Đã chạy theo lịch từ lúc xuất file', x.ran) : '') + (x.used ? minus('Đã dùng làm bán thành phẩm khác', x.used) : '') + (x.packed ? minus('Đã đóng gói', x.packed) : '')
+    + `<tr class="sum"><td>Tồn hiện tại</td><td class="num">${n(p.stockBC + p.stockLL)}</td></tr>`;
   $('calcTitle').textContent = `Cách tính: ${p.name}`;
   $('calcBody').innerHTML = `<div class="nn-label">1. Bán thành phẩm cần làm (${esc(u.label)})</div>
-    <div class="nn-table-wrap"><table class="nn-table calc"><thead><tr><th>Thành phẩm</th><th class="num">Dự báo ${esc(D.month)}</th><th class="num">Tồn TP</th><th class="num">Còn thiếu</th><th class="num">Hệ số</th><th class="num">BTP cần</th></tr></thead>
-    <tbody>${src || '<tr><td colspan="6">Không có thành phẩm nào đang thiếu.</td></tr>'}<tr class="sum"><td colspan="5">Tổng BTP cần</td><td class="num">${n(p.need)}</td></tr></tbody></table></div>
-    <div class="nn-label">2. Trừ phần đã có (${esc(u.label)})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><thead><tr><th>Thành phẩm</th><th class="num">Dự báo ${esc(D.month)}</th><th class="num">Tồn TP</th><th class="num">Đã đóng</th><th class="num">Còn thiếu</th><th class="num">Hệ số</th><th class="num">BTP cần</th></tr></thead>
+    <tbody>${src || '<tr><td colspan="7">Không có thành phẩm nào đang thiếu.</td></tr>'}<tr class="sum"><td colspan="6">Tổng BTP cần</td><td class="num">${n(p.need)}</td></tr></tbody></table></div>
+    <div class="nn-label">2. Tồn bán thành phẩm hiện tại (${esc(u.label)})</div>
+    <div class="nn-table-wrap"><table class="nn-table calc"><tbody>${now}</tbody></table></div>
+    <div class="nn-label">3. Còn phải xếp (${esc(u.label)})</div>
     <div class="nn-table-wrap"><table class="nn-table calc"><tbody>
       <tr><td>BTP cần</td><td class="num">${n(p.need)}</td></tr>
-      ${minus('Tồn BTP Bình Chiểu', p.stockBC)}${minus('Tồn BTP Lò Lu', p.stockLL)}
+      ${minus('Tồn hiện tại', p.stockBC + p.stockLL)}
       ${lines.map(it => minus(`Đã xếp ${DAY(it.date)}, KIP ${it.kip}`, it.qty * u.f)).join('')}
       <tr class="sum"><td>${left >= 0 ? 'Còn thiếu' : 'Đang dư'}</td><td class="num">${n(Math.abs(left))}</td></tr>
     </tbody></table></div>
-    <div class="card-meta">Còn thiếu của thành phẩm = dự báo tháng − tồn kho thành phẩm (chỉ tính hàng đạt và chờ kiểm, còn đủ hạn). Hệ số = số đơn vị bán thành phẩm cho 1 đơn vị thành phẩm. Lịch của ngày đã qua không trừ, vì hàng đã làm nằm trong file tồn mới.</div>`;
+    <div class="card-meta">Còn thiếu của thành phẩm = cột Nhu cầu đóng gói trong file (dự báo tháng − tồn kho thành phẩm). Số đã đóng gói được trừ ra, đơn gấp được cộng thêm. Hệ số = số đơn vị bán thành phẩm cho 1 đơn vị thành phẩm. Lệnh của ngày đã qua coi là chạy đủ: chạy thiếu thì sửa số trên lịch tuần.</div>`;
   $('calc').showModal();
 }
 function renderList() {
   const sch = scheduled();
   const all = Object.values(P).filter(p => S.fac === 'all' || !p.ran.length || p.ran.includes(S.fac));
-  const order = (a, b) => (RANK[a.pr] || 9) - (RANK[b.pr] || 9) || (a.days ?? 999) - (b.days ?? 999) || shortOf(b, sch) - shortOf(a, sch);
-  const short = all.filter(p => shortOf(p, sch) > 0).sort(order);
-  const done = all.filter(p => shortOf(p, sch) === 0 && sch[p.code] && p.need > p.stockBC + p.stockLL).sort(order);
-  const rest = all.filter(p => !short.includes(p) && !done.includes(p)).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
+  const order = (a, b) => {
+    const x = levelsLeft(a, sch), y = levelsLeft(b, sch);
+    return (RANK[x.level] ?? 9) - (RANK[y.level] ?? 9) || (x.days ?? 999) - (y.days ?? 999) || shortOf(b, sch) - shortOf(a, sch);
+  };
+  // mon co don gap nam rieng o o "Don gap", khong lap lai o danh sach duoi
+  const urgent = all.filter(p => p.rush > 0).sort(order), normal = all.filter(p => !p.rush);
+  const short = normal.filter(p => shortOf(p, sch) > 0).sort(order);
+  const done = normal.filter(p => shortOf(p, sch) === 0 && sch[p.code] && p.need > p.stockBC + p.stockLL).sort(order);
+  const rest = normal.filter(p => !short.includes(p) && !done.includes(p)).sort((a, b) => a.name.localeCompare(b.name, 'vi'));
   $('counts').innerHTML = Object.keys(RANK).map(pr => {
-    const n = short.filter(p => p.pr === pr).length;
+    const n = [...urgent.filter(p => shortOf(p, sch) > 0), ...short].filter(p => levelsLeft(p, sch).level === pr).length;
     return n ? `<span class="nn-status nn-tone-${TONE[pr][0]}">${icon(TONE[pr][1])}${pr}: ${n}</span>` : '';
   }).join('');
-  let h = short.map(p => card(p, sch)).join('') || '<div class="extra">Không còn mã nào thiếu.</div>';
+  let h = rushBox(urgent, sch) + (short.map(p => card(p, sch)).join('') || '<div class="extra">Không còn mã nào thiếu.</div>');
   if (done.length) h += `<details class="extra"><summary>Đã xếp đủ (${done.length})</summary>${done.map(p => card(p, sch)).join('')}</details>`;
   if (S.showAll) h += rest.map(p => card(p, sch)).join('');
   h += `<details class="extra"><summary>${D.unmapped.length} mã thành phẩm thiếu chưa quy đổi được</summary><ul>`
@@ -200,7 +235,7 @@ function onProduct(fillQty) {
   $('edUnit').textContent = unitOf(p).label || 'đơn vị';
   let msg = '';
   if (p && p.ran.length && !p.ran.includes(fac)) msg = `${icon('warn', 14)}${FAC[fac]} chưa từng chạy món này trong phiếu. Vẫn lưu được.`;
-  else if (p) { const sh = shortOf(p, scheduled()); msg = sh > 0 ? `${p.pr}: còn thiếu ${fmt(sh / unitOf(p).f)} ${unitOf(p).label}` : 'Món này đang không thiếu.'; }
+  else if (p) { const sch = scheduled(), sh = shortOf(p, sch); msg = sh > 0 ? `${levelsLeft(p, sch).level || p.pr}: còn thiếu ${fmt(sh / unitOf(p).f)} ${unitOf(p).label}` : 'Món này đang không thiếu.'; }
   else if ($('edName').value.trim()) msg = 'Tên tự do: không trừ vào danh sách thiếu.';
   $('edProdMsg').innerHTML = msg;
   const common = [5000, 10000, 20000, 24000, 30000];

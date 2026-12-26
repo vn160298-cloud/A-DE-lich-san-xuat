@@ -4,5 +4,5 @@
 window.APP_CONFIG = {
   SUPABASE_URL: 'https://hvlrpalcaspwwrktqlco.supabase.co',
   SUPABASE_KEY: 'sb_publishable_VyDUu5Vtgo7lQ5jhacHWVw_HfC12f8F',
-  VERSION: '1.1.0'
+  VERSION: '1.3.0'
 };

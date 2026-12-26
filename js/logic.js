@@ -2,45 +2,116 @@
 // Tinh toan va doc file. Khong goi may chu, khong dung giao dien.
 let D = null, P = {};
 
+// So trong file la so luc xuat file (nap moi tuan). Lenh va dong goi sau luc do duoc cong, tru them.
+const localDate = t => { const d = new Date(t); return iso(new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()))); };
+// date: ngay xuat file; ca: so ca cua ngay do da nam trong file (0, 1, 2)
+const cutOf = load => { const t = load?.file_time || load?.created_at; return t ? { date: localDate(t), ca: load.data.cut || 0 } : null; };
+const afterLine = (cut, it) => !cut || it.date > cut.date || (it.date === cut.date && KIPS.find(k => k.k === it.kip).ca > cut.ca);
+const afterPack = (cut, day) => !!cut && (day > cut.date || (day === cut.date && cut.ca < 2));
+
 // ghep danh muc va so lieu moi nhat thanh bang tinh: ban thanh pham thieu, NVL
-function derive(cat, loads, today) {
+function derive(cat, loads, today, rush = [], run = {}) {
   const c = cat || { products: {}, tpMap: {}, comps: {}, bom: {}, mat: {}, cfg: { whse: {}, owner: '' } };
-  const don = loads.don?.data, btpStock = { BC: loads.BC?.data.stock || {}, LL: loads.LL?.data.stock || {} }, nvl = loads.nvl?.data.stock || {};
-  const RK = { 'Khẩn': 1, 'Cao': 2, 'Thường': 3, 'Thấp': 4 };
+  // file don hang nap theo cach cu (4 muc uu tien) thi coi nhu chua nap
+  const oldDon = !!loads.don && loads.don.data.v !== 2;
+  const don = oldDon ? undefined : loads.don?.data, btpStock = { BC: loads.BC?.data.stock || {}, LL: loads.LL?.data.stock || {} }, nvl = loads.nvl?.data.stock || {};
+  const RK = { 'Đơn gấp': 0, 'Rất gấp': 1, 'Gấp': 2, 'Chưa gấp': 3 };
   const need = {}, src = {}, unmapped = [], tpShort = {};
   let nShort = 0;
   const add = (b, n, s) => { need[b] = (need[b] || 0) + n; (src[b] || (src[b] = [])).push(s); };
+  const bump = (o, k, v) => { o[k] = (o[k] || 0) + v; };
+  // lenh da chay (ngay truoc hom nay, sau luc xuat file): them ton BTP, tru NVL va BTP thanh phan
+  const cuts = { don: oldDon ? null : cutOf(loads.don), BC: cutOf(loads.BC), LL: cutOf(loads.LL), nvl: cutOf(loads.nvl) };
+  const factor = b => c.products[b]?.unit === 'Gram' ? 1000 : 1;
+  const off = d => run.off?.[d] ?? dow(d) === 0;
+  const flow = { ran: { BC: {}, LL: {} }, used: { BC: {}, LL: {} }, packed: { BC: {}, LL: {} } }, matUsed = {}, tpPacked = {};
+  for (const it of run.items || []) {
+    if (!it.code || it.date >= today || off(it.date)) continue;
+    const fac = KIPS.find(k => k.k === it.kip).fac, qty = it.qty * factor(it.code);
+    if (cuts[fac] && afterLine(cuts[fac], it)) {
+      bump(flow.ran[fac], it.code, qty);
+      for (const [b, q] of c.comps[it.code] || []) bump(flow.used[fac], b, qty * q);
+    }
+    if (cuts.nvl && afterLine(cuts.nvl, it)) for (const [m, q] of c.bom[it.code] || []) bump(matUsed, m, qty * q);
+  }
+  // dong goi: tru vao don gap truoc, phan con lai moi tru vao phan thieu trong file; BTP thi tru het
+  const rushLeft = rush.map(o => ({ ...o, qty: +o.qty, left: +o.qty }));
+  for (const e of (run.packing || []).slice().sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at))) {
+    let spare = +e.qty;
+    for (const o of rushLeft) {
+      if (o.tp !== e.tp || o.left <= 0 || Date.parse(o.created_at) > Date.parse(e.created_at)) continue;
+      const take = Math.min(spare, o.left); o.left -= take; spare -= take;
+    }
+    if (spare > 0 && afterPack(cuts.don, e.day)) bump(tpPacked, e.tp, spare);
+    if (afterPack(cuts[e.factory], e.day)) for (const [b, k] of Object.entries(c.tpMap[e.tp] || {})) bump(flow.packed[e.factory], b, +e.qty * k);
+  }
+  // ton BTP hien tai; nha may nay am thi lay bu nha may kia, van am thi ghi lai de canh bao
+  const stockNow = { BC: {}, LL: {} }, negative = {};
+  for (const b of new Set(['BC', 'LL'].flatMap(x => [btpStock[x], flow.ran[x], flow.used[x], flow.packed[x]].flatMap(o => Object.keys(o))))) {
+    const value = x => (btpStock[x][b] || 0) + (flow.ran[x][b] || 0) - (flow.used[x][b] || 0) - (flow.packed[x][b] || 0);
+    let bc = value('BC'), ll = value('LL');
+    if (bc < 0) { ll += bc; bc = 0; }
+    if (ll < 0) { bc += ll; ll = 0; }
+    if (bc < 0) { negative[b] = Math.round(-bc); bc = 0; }
+    stockNow.BC[b] = Math.round(bc); stockNow.LL[b] = Math.round(ll);
+  }
   for (const r of don?.rows || []) {
     tpShort[r.tp] = r.short;
-    if (r.short <= 0) continue;
+    const packed = tpPacked[r.tp] || 0, left = Math.max(0, r.short - packed);
+    if (left <= 0) continue;
     nShort++;
     const map = c.tpMap[r.tp];
-    if (!map) { unmapped.push({ code: r.tp, name: r.name, unit: r.unit, short: r.short, pr: r.pr }); continue; }
-    for (const [b, k] of Object.entries(map)) add(b, r.short * k, { code: r.tp, name: r.name, unit: r.unit, fc: r.fc, stock: r.stock, short: r.short, k, btp: Math.round(r.short * k), days: r.days, pr: r.pr });
+    if (!map) { unmapped.push({ code: r.tp, name: r.name, unit: r.unit, short: left, pr: r.pr }); continue; }
+    for (const [b, k] of Object.entries(map)) add(b, left * k, { code: r.tp, name: r.name, unit: r.unit, fc: r.fc, stock: r.stock, fileShort: r.short, packed, short: left, k, btp: Math.round(left * k), days: r.days, pr: r.pr });
+  }
+  // don gap con lai: cong them vao phan thieu trong file
+  const rushQty = {}, byTp = Object.fromEntries((don?.rows || []).map(r => [r.tp, r]));
+  for (const o of rushLeft.filter(o => o.left > 0)) {
+    const r = byTp[o.tp] || {};
+    for (const [b, k] of Object.entries(c.tpMap[o.tp] || {})) {
+      bump(rushQty, b, o.left * k);
+      add(b, o.left * k, { code: o.tp, name: r.name || o.tp, unit: r.unit || '', fc: null, stock: null, short: o.left, k, btp: Math.round(o.left * k), days: null, pr: 'Đơn gấp', rush: true });
+    }
   }
   const info = b => c.products[b] || {};
+  const least = list => { const d = list.map(s => s.days).filter(x => x !== null && x !== undefined); return d.length ? Math.min(...d) : null; };
   // thanh phan cua chao: tinh tren phan con phai lam cua ban thanh pham cha
   for (const [parent, list] of Object.entries(c.comps)) {
-    const net = Math.max(0, (need[parent] || 0) - (btpStock.BC[parent] || 0) - (btpStock.LL[parent] || 0));
+    const net = Math.max(0, (need[parent] || 0) - (stockNow.BC[parent] || 0) - (stockNow.LL[parent] || 0));
     if (net <= 0) continue;
-    const pr = src[parent].map(s => s.pr).sort((a, b) => RK[a] - RK[b])[0], days = Math.min(...src[parent].map(s => s.days));
-    for (const [b, q] of list) add(b, net * q, { code: parent, name: 'Thành phần của ' + (info(parent).name || parent), unit: info(parent).unit || '', fc: null, stock: null, short: Math.round(net), k: Math.round(q * 100) / 100, btp: Math.round(net * q), days, pr });
+    // chia phan con phai lam cua cha theo muc gap: ton cua cha phu cho muc gap truoc
+    let have = (stockNow.BC[parent] || 0) + (stockNow.LL[parent] || 0);
+    const by = {};
+    for (const s of src[parent].slice().sort((a, z) => RK[a.pr] - RK[z.pr] || (a.days ?? 999) - (z.days ?? 999))) {
+      const take = Math.min(have, s.btp);
+      have -= take;
+      if (s.btp - take <= 0) continue;
+      const x = by[s.pr] || (by[s.pr] = { qty: 0, sources: [] });
+      x.qty += s.btp - take; x.sources.push(s);
+    }
+    if (rushQty[parent]) for (const [b, q] of list) rushQty[b] = (rushQty[b] || 0) + Math.min(net, rushQty[parent]) * q;
+    for (const [pr, x] of Object.entries(by)) for (const [b, q] of list) add(b, x.qty * q, { code: parent, name: 'Thành phần của ' + (info(parent).name || parent), unit: info(parent).unit || '', fc: null, stock: null, short: Math.round(x.qty), k: Math.round(q * 100) / 100, btp: Math.round(x.qty * q), days: least(x.sources), pr });
   }
   const products = {};
   const codes = new Set([...Object.keys(need), ...Object.keys(c.products).filter(b => c.products[b].slip)]);
   for (const b of codes) {
-    const x = info(b), list = (src[b] || []).slice().sort((a, z) => RK[a.pr] - RK[z.pr] || a.days - z.days);
+    const x = info(b), list = (src[b] || []).slice().sort((a, z) => RK[a.pr] - RK[z.pr] || (a.days ?? 999) - (z.days ?? 999));
     const name = x.name || loads.BC?.data.names?.[b] || loads.LL?.data.names?.[b] || b;
     const qty = x.qty || { LL: [], BC: [] };
     products[b] = { code: b, name, full: x.full || name, unit: x.unit || '', group: x.group || 'Khác', qty, ran: ['LL', 'BC'].filter(f => qty[f].length),
-      need: Math.round(need[b] || 0), stockBC: btpStock.BC[b] || 0, stockLL: btpStock.LL[b] || 0,
-      pr: list.length ? list[0].pr : null, days: list.length ? Math.min(...list.map(s => s.days)) : null, src: list };
+      need: Math.round(need[b] || 0), stockBC: stockNow.BC[b] || 0, stockLL: stockNow.LL[b] || 0,
+      parts: { fileBC: btpStock.BC[b] || 0, fileLL: btpStock.LL[b] || 0, ran: (flow.ran.BC[b] || 0) + (flow.ran.LL[b] || 0), used: (flow.used.BC[b] || 0) + (flow.used.LL[b] || 0), packed: (flow.packed.BC[b] || 0) + (flow.packed.LL[b] || 0), negative: negative[b] || 0 },
+      rush: Math.round(rushQty[b] || 0), pr: list.length ? list[0].pr : null, days: least(list), src: list };
   }
   const mat = {};
-  for (const [m, x] of Object.entries(c.mat)) mat[m] = { name: x.name, unit: x.unit, ok: nvl[m]?.ok || 0, wait: nvl[m]?.wait || 0, has: m in nvl };
+  for (const [m, x] of Object.entries(c.mat)) {
+    // tru phan da dung cho lenh da chay: tru hang dat truoc, thieu moi tru hang cho kiem
+    const fileOk = nvl[m]?.ok || 0, fileWait = nvl[m]?.wait || 0, used = matUsed[m] || 0;
+    mat[m] = { name: x.name, unit: x.unit, fileOk, fileWait, spent: used, ok: Math.max(0, fileOk - used), wait: Math.max(0, fileWait - Math.max(0, used - fileOk)), has: m in nvl };
+  }
   // ban thanh pham co he so (hoac la thanh phan): moi tinh duoc phan du
   const rated = new Set([...Object.values(c.tpMap).flatMap(m => Object.keys(m)), ...Object.values(c.comps).flatMap(l => l.map(x => x[0]))]);
-  return { today, rated, hasCatalog: !!cat, cfg: c.cfg, month: don?.month?.replace('FC ', '') || '', products, bom: c.bom, mat, unmapped, tpShort, btpStock,
+  return { today, oldDon, rated, cuts, tpPacked, rush: rushLeft.filter(o => o.left > 0), hasCatalog: !!cat, cfg: c.cfg, month: don?.month?.replace('FC ', '') || '', products, bom: c.bom, mat, unmapped, tpShort, btpStock,
     btpCodes: Object.keys(c.products), mapped: Object.keys(c.tpMap), nShortTP: nShort };
 }
 
@@ -122,7 +193,7 @@ function parseNvl(rows) {
   for (const c of all) if (!now[c]) chk.add('warn', 'Mã trong định mức không có trong file', `${c} ${D.mat[c].name}`);
   const show = (v, m, unit) => v ? `${fmtU(v.ok, unit)}${v.wait ? ' + ' + fmtU(v.wait, unit) + ' chờ kiểm' : ''} ${uOf(unit).label}` : 'không có';
   const changes = all.map(c => {
-    const m = D.mat[c], a = m.has ? m : null, b = now[c] || null;
+    const m = D.mat[c], a = m.has ? { ok: m.fileOk, wait: m.fileWait } : null, b = now[c] || null;
     const same = a && b ? Math.abs(a.ok - b.ok) < .01 && Math.abs(a.wait - b.wait) < .01 : !a && !b;
     return same ? null : { code: c, name: m.name, before: show(a, m, m.unit), after: show(b, m, m.unit) };
   }).filter(Boolean);
@@ -130,54 +201,59 @@ function parseNvl(rows) {
 }
 
 const fcCols = header => header.map(clean).filter(h => /^FC \d\d\/\d\d$/.test(h));
-const PR_TEXT = { 1: 'Khẩn', 2: 'Cao', 3: 'Thường', 4: 'Thấp', 'khẩn': 'Khẩn', 'cao': 'Cao', 'thường': 'Thường', 'thấp': 'Thấp' };
-function parseOrders(report, template, month) {
-  const rc = columns(report[0], ['SKU', 'TÊN HÀNG', 'ĐVT', 'Số Ngày Min']);
-  const tHead = template[0].slice(); tHead.forEach((h, i) => { if (h === 'sku') tHead[i] = 'SKU'; });
-  const tc = columns(tHead, ['whseid', 'SKU', 'status', 'qtyavailable', 'phanloai_shelflife']);
-  const chk = checker(), stock = {};
-  let lines = 0;
-  for (const r of template) {
-    if (!String(r[tc.whseid] ?? '').startsWith(D.cfg.whse.TP)) continue;
-    lines++;
-    if (!OK_ST.includes(r[tc.status]) || String(r[tc.phanloai_shelflife]).toUpperCase() !== 'YES') continue;
-    const c = codeOf(r[tc.SKU]); stock[c] = (stock[c] || 0) + (Number(r[tc.qtyavailable]) || 0);
-  }
-  if (!lines) chk.add('error', `Sheet Template không có dòng nào của kho TP ${D.cfg.whse.TP}`);
-  const months = fcCols(report[0]);
-  const i = rc[month] ?? report[0].findIndex(h => clean(h) === month);
-  if (!months.includes(month)) chk.add('error', 'Không tìm thấy cột ' + month);
-  const iPr = rc['MỨC ƯU TIÊN'], seen = new Set(), now = {}, names = {}, pri = { 'Khẩn': 0, 'Cao': 0, 'Thường': 0, 'Thấp': 0 };
-  let filled = 0, nShort = 0, stale = 0;
+const nextFc = today => { const d = new Date(today + 'T00:00:00Z'); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + 1); return `FC ${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear()).slice(2)}`; };
+const LEVELS = ['Rất gấp', 'Gấp', 'Chưa gấp'];
+// muc gap theo mau cot so ngay ton trong file: do (duoi Min), vang (tren Max), trang
+const levelOf = (days, min, max) => days < min ? 'Rất gấp' : days > max ? 'Gấp' : 'Chưa gấp';
+const OVER_TEXT = 'Tồn kho vượt dự báo';
+// chi doc sheet Report: phan thieu lay dung cot NHU CAU DONG GOI
+function parseOrders(report, refreshed, today) {
+  const E = 'NHU CẦU ĐÓNG GÓI', STOCK = 'TỒN KHO TP BÌNH CHIỂU';
+  const rc = columns(report[0], ['SKU', 'TÊN HÀNG', 'ĐVT', STOCK, E, 'Số Ngày Min', 'Số Ngày Max']);
+  const chk = checker();
+  if (!refreshed) chk.add('error', 'Không đọc được ngày làm mới Pivot. Trong Excel bấm Data > Refresh All, lưu file rồi nạp lại.');
+  else if (refreshed < addDays(today, -1)) chk.add('error', `Pivot làm mới lần cuối ${dmy(refreshed)} nên cột tồn kho đã cũ. Trong Excel bấm Data > Refresh All, lưu file rồi nạp lại.`);
+  const months = fcCols(report[0]), at = m => report[0].findIndex(h => clean(h) === m);
+  if (!months.length) throw new Error('Sheet Report không có cột FC.');
+  const rows = report.slice(1).filter(r => codeOf(r[rc.SKU]));
+  // cot E dang tinh theo FC thang nao: thang co nhieu dong khop FC - ton nhat
+  const numbers = rows.filter(r => typeof r[rc[E]] === 'number');
+  const fits = m => numbers.filter(r => Math.abs(r[rc[E]] - ((Number(r[at(m)]) || 0) - (Number(r[rc[STOCK]]) || 0))) <= 1).length;
+  const expected = nextFc(today);
+  const next = months.includes(expected) ? expected : months[0];
+  let month = months.reduce((best, m) => fits(m) > fits(best) ? m : best, next);
+  if (fits(month) < numbers.length * 0.9) month = next;
+  if (numbers.length && fits(month) < numbers.length * 0.9) chk.add('warn', `Cột ${E} không bằng FC trừ tồn kho. App vẫn dùng số ở cột này, kiểm lại công thức trong file`);
+  else if (month !== expected) chk.add('warn', `Cột ${E} đang tính theo ${month}, không phải tháng kế tiếp (${expected})`);
+  const iDays = at(`Số ngày tồn (theo ${month})`);
+  const seen = new Set(), now = {}, names = {}, pri = Object.fromEntries(LEVELS.map(k => [k, 0]));
+  let nShort = 0, nOver = 0;
   const out = [];
-  const iOld = rc['TỒN KHO TP BÌNH CHIỂU'];
-  for (const r of report.slice(1)) {
-    const c = codeOf(r[rc.SKU]); if (!c) continue;
+  for (const r of rows) {
+    const c = codeOf(r[rc.SKU]);
     if (seen.has(c)) chk.add('error', 'Mã TP bị lặp trong sheet Report', `Dòng ${r.line}: ${c}`);
     seen.add(c); names[c] = String(r[rc['TÊN HÀNG']] ?? '');
-    const fc = Number(r[i]) || 0, have = stock[c] || 0, short = Math.round(Math.max(0, fc - have));
-    if (fc) filled++;
-    if (iOld !== undefined && Math.abs((Number(r[iOld]) || 0) - have) > .5) stale++;
+    const e = r[rc[E]], fc = Number(r[at(month)]) || 0, stock = Number(r[rc[STOCK]]) || 0;
+    if (typeof e !== 'number' && clean(e) !== OVER_TEXT) chk.add('error', `Cột ${E} không phải số`, `Dòng ${r.line}: ${c}, "${clean(e) || 'trống'}"`);
+    const short = typeof e === 'number' ? Math.max(0, Math.round(e)) : 0;
+    // o so ngay ton de trong trong file (ma ton 0 moi them): khong xep muc gap, coi la Chua gap
+    const noDays = iDays >= 0 && (r[iDays] === undefined || r[iDays] === '');
+    const days = fc > 0 && !noDays ? stock / (fc / 26) : null;
     now[c] = short;
-    const row = { tp: c, name: names[c], unit: String(r[rc['ĐVT']] ?? ''), fc: Math.round(fc), stock: Math.round(have), short };
+    const row = { tp: c, name: names[c], unit: String(r[rc['ĐVT']] ?? ''), fc: Math.round(fc), stock: Math.round(stock), short,
+      over: short ? 0 : Math.max(0, Math.round(stock - fc)), days: days === null ? null : Math.round(days * 10) / 10, pr: '' };
     out.push(row);
-    if (short <= 0) continue;
+    if (short <= 0) { if (typeof e !== 'number') nOver++; continue; }
     nShort++;
-    const days = have / (fc / 26), min = Number(r[rc['Số Ngày Min']]) || 0;
-    const typed = iPr === undefined ? '' : String(r[iPr] ?? '').trim().toLowerCase();
-    if (typed && !PR_TEXT[typed]) chk.add('warn', 'Mức ưu tiên ghi không đúng, app tự xếp', `Dòng ${r.line}: ${c}, "${r[iPr]}"`);
-    row.pr = PR_TEXT[typed] || (days <= 3 ? 'Khẩn' : days < min / 2 ? 'Cao' : days < min ? 'Thường' : 'Thấp');
-    row.days = Math.round(days * 10) / 10;
+    row.pr = noDays ? 'Chưa gấp' : levelOf(days ?? 0, Number(r[rc['Số Ngày Min']]) || 0, Number(r[rc['Số Ngày Max']]) || 0);
     pri[row.pr]++;
     if (!D.mapped.includes(c)) chk.add('warn', 'Mã TP thiếu nhưng chưa quy đổi được sang BTP', `${c} ${names[c]}: thiếu ${fmt(short)} ${r[rc['ĐVT']]}`);
   }
-  if (!filled && months.includes(month)) chk.add('error', `Cột ${month} đang trống, chọn tháng khác`);
-  if (iPr === undefined) chk.add('info', 'Chưa có cột MỨC ƯU TIÊN, app tự xếp theo số ngày tồn');
-  if (stale) chk.add('info', `Cột tồn tính sẵn trong file lệch ở ${stale} mã, app tự tính từ sheet Template`);
   const changes = [...new Set([...Object.keys(now), ...Object.keys(D.tpShort)])]
     .filter(c => (now[c] || 0) !== (D.tpShort[c] || 0))
     .map(c => ({ code: c, name: names[c] || c, before: fmt(D.tpShort[c] || 0), after: fmt(now[c] || 0) }));
-  return { stats: [['Mã thành phẩm', fmt(seen.size)], ['Mã còn thiếu', fmt(nShort)], ...Object.entries(pri).filter(x => x[1]).map(([k, v]) => ['Ưu tiên ' + k, v])], checks: chk.list(), changes, months, data: { month, rows: out } };
+  return { stats: [['Mã thành phẩm', fmt(seen.size)], ['Đang thiếu', fmt(nShort)], ...LEVELS.map(k => [k, fmt(pri[k])]), ['Vượt dự báo', fmt(nOver)], ['Tính theo', month], ['Pivot làm mới', refreshed ? dmy(refreshed) : 'không rõ']],
+    checks: chk.list(), changes, data: { v: 2, month: month, rows: out } };
 }
 
 // ---- file danh muc ----

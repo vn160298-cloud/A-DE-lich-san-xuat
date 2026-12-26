@@ -2,7 +2,7 @@
 // Trang thai, ve man hinh, dong bo voi may chu, khoi dong.
 const CFG = window.APP_CONFIG || {};
 const PREF_KEY = 'kh-giao-dien';
-const PREFS = ['fac', 'showAll', 'view', 'nvlMode', 'nvlAll', 'slipFac'];
+const PREFS = ['fac', 'showAll', 'view', 'nvlMode', 'nvlAll', 'slipFac', 'packFac'];
 const HISTORY_DAYS = 400;
 
 let ME = null;          // ho so nguoi dang dang nhap
@@ -15,7 +15,7 @@ function freshState() {
     week: weekStartOf(todayISO()), fac: 'all', showAll: false, view: 'plan', nvlMode: 'board', nvlAll: false, slipFac: 'LL', slipDay: '',
     items: [], down: {}, off: {}, orders: {}, undo: null, issued: {},
     steril: [], notes: [], colors: {}, footNotes: '', signer: '', form: { company: '', code: '', version: '', date: '' }, signDate: todayISO(),
-    loads: {}, history: [], users: [], authLog: []
+    loads: {}, history: [], users: [], authLog: [], rush: [], rushMissing: false, tpFilter: 'short', packing: [], packMissing: false, packDay: todayISO(), packFac: 'BC'
   };
 }
 let S = freshState();
@@ -103,6 +103,12 @@ function save() {
   settingsTimer = setTimeout(saveSettings, 700);
 }
 
+// tinh lai ca khi sua lich: lenh ngay da qua lam doi ton BTP va NVL
+function recompute() {
+  D = derive(S.loads.catalog?.data.catalog || null, S.loads, todayISO(), S.rush, { items: S.items, off: S.off, packing: S.packing });
+  P = D.products;
+}
+
 /* ---- tai du lieu ---- */
 async function reload() {
   const stampNow = await DB.stamp();
@@ -111,6 +117,19 @@ async function reload() {
   const [sched, catalog, history, ...stocks] = await Promise.all([DB.schedule(from), DB.latest('catalog'), ME.role === 'pack' ? [] : DB.history(), ...stockKinds.map(k => DB.latest(k))]);
   const loads = { catalog };
   stockKinds.forEach((k, i) => { loads[k] = stocks[i]; });
+  let rush = [];
+  S.rushMissing = false;
+  if (ME.role !== 'pack') {
+    // chua chay file SQL 05 thi van dung duoc phan con lai cua app
+    try { rush = await DB.rush(); } catch (e) { if (/rush_orders|schema cache|does not exist/i.test(e.message || '')) S.rushMissing = true; else throw e; }
+  }
+  S.rush = rush.map(x => ({ ...x, qty: +x.qty }));
+  let packing = [];
+  S.packMissing = false;
+  if (ME.role !== 'pack') {
+    try { packing = await DB.packing(addDays(todayISO(), -120)); } catch (e) { if (/packing|schema cache|does not exist/i.test(e.message || '')) S.packMissing = true; else throw e; }
+  }
+  S.packing = packing.map(x => ({ ...x, qty: +x.qty }));
   S.loads = loads;
   S.history = history;
   S.items = sched.lines.map(fromRow);
@@ -124,8 +143,7 @@ async function reload() {
     const copy = JSON.parse(JSON.stringify(set));
     Object.assign(S, { steril: copy.steril || [], notes: copy.notes || [], colors: copy.colors || {}, footNotes: copy.footNotes || '', signer: copy.signer || '', form: copy.form || S.form });
   }
-  D = derive(catalog?.data.catalog || null, loads, todayISO());
-  P = D.products;
+  recompute();
   server = {
     lines: new Map(sched.lines.map(r => [r.id, { json: JSON.stringify(lineRow(fromRow(r))), rev: r.rev }])),
     down: new Set(Object.keys(S.down)), off: { ...S.off }, orders: { ...S.orders },
@@ -141,20 +159,23 @@ function dataLine() {
   if (ME.role === 'pack') return '';
   const warn = t => `<span class="warn">${icon('warn', 14)}${t}</span>`;
   if (!D.hasCatalog) return warn('Chưa có danh mục. Quản trị nạp file danh mục ở tab Nạp file.');
-  const today = todayISO();
+  if (D.oldDon) return warn('File đơn hàng đang lưu được nạp theo cách cũ. Nạp lại file đơn hàng.');
+  // nap moi tuan vao thu 6: nhac khi lan nap moi nhat cu hon thu 6 gan nhat
+  const today = todayISO(), friday = addDays(today, -((dow(today) + 2) % 7));
   const old = [];
   const parts = [['don', 'Đơn hàng'], ['BC', 'Tồn BTP BC'], ['LL', 'Tồn BTP LL'], ['nvl', 'Tồn NVL']].map(([k, label]) => {
     const x = S.loads[k];
     if (!x) { old.push(label); return `${label}: chưa nạp`; }
-    if (iso(new Date(x.created_at)) < today) old.push(label);
+    if (iso(new Date(x.created_at)) < friday) old.push(label);
     return `${label} ${stamp(x.created_at)}`;
   });
-  return (old.length ? warn('Số liệu chưa nạp hôm nay: ' + old.join(', ') + '.') + ' ' : '') + 'Đang dùng: ' + parts.join(' · ') + (D.month ? ` · dự báo tháng ${D.month}` : '');
+  return (old.length ? warn(`Chưa nạp file tuần này (thứ 6 ${dm(friday)}): ` + old.join(', ') + '.') + ' ' : '') + 'Đang dùng: ' + parts.join(' · ') + (D.month ? ` · dự báo tháng ${D.month}` : '');
 }
 function render() {
   $('boot').hidden = true;
   $('login').hidden = !!ME; $('app').hidden = !ME; $('acct').hidden = !ME;
   if (!ME) return;
+  recompute();
   const role = ROLES[ME.role];
   if (!role.tabs.includes(S.view)) S.view = role.tabs[0];
   if (ME.factory) { S.fac = ME.factory; S.slipFac = ME.factory; }
@@ -163,10 +184,11 @@ function render() {
   $('facSeg').hidden = !!ME.factory; $('sFac').hidden = !!ME.factory;
   $('openSend').hidden = !role.send;
   $('backup').hidden = !role.edit;
+  $('addRush').hidden = !role.rush;
   document.querySelector('#viewSlip details').hidden = !role.edit;
   $('acct').innerHTML = `<span class="acct-full">${esc(ME.name)} · ${role.name}</span><span class="acct-short">${esc(ME.code)}</span> ▾`;
   $('acct').setAttribute('aria-label', `Tài khoản ${ME.name}`);
-  for (const v of ['plan', 'nvl', 'slip', 'load', 'catalog', 'users']) $('view' + v[0].toUpperCase() + v.slice(1)).hidden = S.view !== v;
+  for (const v of ['plan', 'tp', 'dg', 'nvl', 'slip', 'load', 'catalog', 'users']) $('view' + v[0].toUpperCase() + v.slice(1)).hidden = S.view !== v;
   $('dataLine').innerHTML = dataLine();
   renderBoard();
   if (ME.role !== 'pack') { renderList(); renderNvl(); }
@@ -174,6 +196,8 @@ function render() {
   if (S.view === 'slip') renderSlip();
   if (S.view === 'load') renderLoad();
   if (S.view === 'catalog') renderCatalogView();
+  if (S.view === 'tp') renderTp();
+  if (S.view === 'dg') renderPack();
   if (S.view === 'users') renderUsers();
   save();
 }

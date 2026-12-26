@@ -52,6 +52,13 @@ const DB = (() => {
       return rows[0].rev;
     },
     async addLoad(row) { ok(await sb.from('loads').insert(row)); },
+    async rush() { return ok(await sb.from('rush_orders').select('*').eq('done', false).order('id')); },
+    async addRush(row) { ok(await sb.from('rush_orders').insert(row)); },
+    async doneRush(id) { if (!ok(await sb.from('rush_orders').update({ done: true }).eq('id', id).select('id')).length) throw new Error('forbidden'); },
+    async delRush(id) { if (!ok(await sb.from('rush_orders').delete().eq('id', id).select('id')).length) throw new Error('forbidden'); },
+    async packing(from) { return all(() => sb.from('packing').select('*').gte('day', from).order('day').order('id')); },
+    async addPack(row) { ok(await sb.from('packing').insert(row)); },
+    async delPack(id) { if (!ok(await sb.from('packing').delete().eq('id', id).select('id')).length) throw new Error('forbidden'); },
     async addIssued(row) { ok(await sb.from('issued').insert(row)); },
     async users() { return ok(await sb.from('profiles').select('code,name,role,factory,active,must_change_pin').order('code')); },
     async authLog() { return ok(await sb.from('auth_log').select('at,code,result').order('id', { ascending: false }).limit(30)); },
