@@ -101,6 +101,7 @@ function derive(cat, loads, today, rush = [], run = {}) {
     products[b] = { code: b, name, full: x.full || name, unit: x.unit || '', group: x.group || 'Khác', qty, ran: ['LL', 'BC'].filter(f => qty[f].length),
       need: Math.round(need[b] || 0), stockBC: stockNow.BC[b] || 0, stockLL: stockNow.LL[b] || 0,
       parts: { fileBC: btpStock.BC[b] || 0, fileLL: btpStock.LL[b] || 0, ran: (flow.ran.BC[b] || 0) + (flow.ran.LL[b] || 0), used: (flow.used.BC[b] || 0) + (flow.used.LL[b] || 0), packed: (flow.packed.BC[b] || 0) + (flow.packed.LL[b] || 0), negative: negative[b] || 0 },
+      lot: x.lot || { LL: '', BC: '' }, notes: x.notes || [],
       rush: Math.round(rushQty[b] || 0), pr: list.length ? list[0].pr : null, days: least(list), src: list };
   }
   const mat = {};
@@ -113,6 +114,38 @@ function derive(cat, loads, today, rush = [], run = {}) {
   const rated = new Set([...Object.values(c.tpMap).flatMap(m => Object.keys(m)), ...Object.values(c.comps).flatMap(l => l.map(x => x[0]))]);
   return { today, oldDon, rated, cuts, tpPacked, rush: rushLeft.filter(o => o.left > 0), hasCatalog: !!cat, cfg: c.cfg, month: don?.month?.replace('FC ', '') || '', products, bom: c.bom, mat, unmapped, tpShort, btpStock,
     btpCodes: Object.keys(c.products), mapped: Object.keys(c.tpMap), nShortTP: nShort };
+}
+
+/* ---- ma lo: nam + ky hieu + so ---- */
+const escRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function lotParts(lot, symbol) {
+  const m = String(lot || '').trim().toUpperCase().match(symbol ? new RegExp('^(\\d\\d)' + escRe(symbol) + '(\\d{3,})$') : /^(\d\d)(.+)(\d{3})$/);
+  if (!m) return null;
+  return symbol ? { yy: m[1], symbol, num: +m[2] } : { yy: m[1], symbol: m[2], num: +m[3] };
+}
+// Moi ngay co chay mon do tang 1 (hai ca cung ngay chung so), rieng tung san pham va nha may, sang nam moi danh lai 001.
+// Chi danh so cho lenh tu hom nay tro di ma lo de trong hoac dang de tu dong; lo go tay va ngay da qua giu nguyen.
+function numberLots(items, products, today, isOffDay) {
+  const kip = it => KIPS.find(k => k.k === it.kip);
+  const order = items.filter(it => it.code && !isOffDay(it.date)).sort((a, b) => a.date.localeCompare(b.date) || kip(a).ca - kip(b).ca);
+  const seen = {};   // ky hieu doc tu lo gan nhat, dung khi danh muc chua khai
+  for (const it of order) { const p = lotParts(it.lot); if (p) seen[it.code + '|' + kip(it).fac] = p.symbol; }
+  const last = {};
+  for (const it of order) {
+    const fac = kip(it).fac, symbol = products[it.code]?.lot?.[fac] || seen[it.code + '|' + fac];
+    if (!symbol) continue;
+    const yy = it.date.slice(2, 4), prev = last[symbol];
+    if (it.date >= today && (it.lotAuto || !it.lot)) {
+      if (!prev) continue;
+      const num = prev.yy !== yy ? 1 : prev.date === it.date ? prev.num : prev.num + 1;
+      it.lot = yy + symbol + String(num).padStart(3, '0');
+      it.lotAuto = '1';
+      last[symbol] = { yy, num, date: it.date };
+    } else {
+      const p = lotParts(it.lot, symbol);
+      if (p) last[symbol] = { yy: p.yy, num: p.num, date: it.date };
+    }
+  }
 }
 
 /* ---- kiem tung loai file ---- */
@@ -279,7 +312,8 @@ async function parseCatalog(wb) {
     const c = codeOf(r.get('Mã BTP')); if (!c) continue;
     if (products[c]) chk.add('error', 'Mã BTP bị lặp ở SAN_PHAM', `Dòng ${r.line}: ${c}`);
     products[c] = { name: r.get('Tên trên phiếu') || r.get('Tên đầy đủ') || c, full: r.get('Tên đầy đủ'), unit: r.get('ĐVT'), group: r.get('Nhóm'), slip: yes(r.get('Trên phiếu')),
-      qty: { LL: list(r.get('SL hay chạy Lò Lu')), BC: list(r.get('SL hay chạy Bình Chiểu')) } };
+      qty: { LL: list(r.get('SL hay chạy Lò Lu')), BC: list(r.get('SL hay chạy Bình Chiểu')) },
+      lot: { LL: r.get('Ký hiệu lô Lò Lu').toUpperCase(), BC: r.get('Ký hiệu lô Bình Chiểu').toUpperCase() }, notes: r.get('Ghi chú mặc định').split('|').map(s => s.trim()).filter(Boolean) };
     const color = r.get('Màu');
     if (color) { if (!COLORS[color]) chk.add('warn', 'Màu không đúng (cam, xanh, xanhdam), bỏ qua', `Dòng ${r.line}: ${color}`); else colors[c] = { c: color, row: yes(r.get('Tô cả dòng')) }; }
   }
@@ -316,11 +350,13 @@ async function parseCatalog(wb) {
     const day = isoDate(r.raw('Ngày')), nm = r.get('Nhà máy');
     if (day && FAC[nm] && r.get('Số lệnh')) orders.push({ day, factory: nm, value: r.get('Số lệnh') });
   }
+  const programs = wb.sheets.includes('CT_TIET_TRUNG') ? await lines('CT_TIET_TRUNG', 'Chương trình') : null;
   const data = {
     catalog: { products, tpMap, comps, bom, mat, cfg: { whse: { BC: set.whse_BC, LL: set.whse_LL, TP: set.whse_TP }, owner: set.owner } },
     settings: { steril, notes: await lines('GHI_CHU', 'Ghi chú'), colors, footNotes: (await lines('LUU_Y', 'Lưu ý')).join('\n'), signer: set.signer,
       form: { company: set.company, code: set.form_code, version: set.form_version, date: set.form_date } },
     schedule, orders
   };
+  if (programs) data.settings.programs = programs;
   return { stats: [['Bán thành phẩm', fmt(Object.keys(products).length)], ['Mã TP có hệ số', fmt(Object.keys(tpMap).length)], ['Nguyên liệu, bao bì', fmt(Object.keys(mat).length)], ['Lệnh lịch sẵn có', fmt(schedule.length)]], checks: chk.list(), changes: null, data };
 }

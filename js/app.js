@@ -15,7 +15,7 @@ function freshState() {
     week: weekStartOf(todayISO()), fac: 'all', showAll: false, view: 'plan', nvlMode: 'board', nvlAll: false, slipFac: 'LL', slipDay: '',
     items: [], down: {}, off: {}, orders: {}, undo: null, issued: {},
     steril: [], notes: [], colors: {}, footNotes: '', signer: '', form: { company: '', code: '', version: '', date: '' }, signDate: todayISO(),
-    loads: {}, history: [], users: [], authLog: [], rush: [], rushMissing: false, tpFilter: 'short', packing: [], packMissing: false, packDay: todayISO(), packFac: 'BC'
+    loads: {}, history: [], users: [], authLog: [], rush: [], rushMissing: false, tpFilter: 'short', packing: [], packMissing: false, packDay: todayISO(), packFac: 'BC', programs: null, day: todayISO(), mob: 'lich'
   };
 }
 let S = freshState();
@@ -26,10 +26,11 @@ const can = what => !!ME && !!ROLES[ME.role][what];
 /* ---- luu va dong bo ---- */
 const lineRow = it => ({
   id: it.id, day: it.date, kip: it.kip, code: it.code || '', name: it.name || '', qty: it.qty, lot: it.lot || '', note: it.note || '', steril: it.steril ?? null,
-  hand: Object.fromEntries(HAND.map(([f]) => [f, it[f] || '']).filter(x => x[1]))
+  hand: Object.fromEntries([...HAND.map(([f]) => [f, it[f] || '']), ['lotAuto', it.lotAuto || '']].filter(x => x[1]))
 });
 const fromRow = r => ({ id: r.id, date: r.day, kip: r.kip, code: r.code, name: r.name, qty: +r.qty, lot: r.lot, note: r.note, steril: r.steril, ...(r.hand || {}) });
-const settingsData = () => ({ steril: S.steril, notes: S.notes, colors: S.colors, footNotes: S.footNotes, signer: S.signer, form: S.form });
+// programs chi ghi khi Quan tri da sua danh sach, de nguoi khac luu cuoi phieu khong dung toi
+const settingsData = () => ({ steril: S.steril, notes: S.notes, colors: S.colors, footNotes: S.footNotes, signer: S.signer, form: S.form, ...(S.programs ? { programs: S.programs } : {}) });
 
 function diff() {
   const p = { upsert: [], remove: [], down_add: [], down_del: [], days: [], orders: [] };
@@ -141,7 +142,7 @@ async function reload() {
   const set = sched.settings?.data || catalog?.data.settings;
   if (set) {
     const copy = JSON.parse(JSON.stringify(set));
-    Object.assign(S, { steril: copy.steril || [], notes: copy.notes || [], colors: copy.colors || {}, footNotes: copy.footNotes || '', signer: copy.signer || '', form: copy.form || S.form });
+    Object.assign(S, { steril: copy.steril || [], notes: copy.notes || [], colors: copy.colors || {}, footNotes: copy.footNotes || '', signer: copy.signer || '', form: copy.form || S.form, programs: copy.programs || null });
   }
   recompute();
   server = {
@@ -176,6 +177,7 @@ function render() {
   $('login').hidden = !!ME; $('app').hidden = !ME; $('acct').hidden = !ME;
   if (!ME) return;
   recompute();
+  numberLots(S.items, P, D.today, isOff);
   const role = ROLES[ME.role];
   if (!role.tabs.includes(S.view)) S.view = role.tabs[0];
   if (ME.factory) { S.fac = ME.factory; S.slipFac = ME.factory; }
@@ -199,6 +201,7 @@ function render() {
   if (S.view === 'tp') renderTp();
   if (S.view === 'dg') renderPack();
   if (S.view === 'users') renderUsers();
+  renderTabbar();
   save();
 }
 $('views').onclick = e => {
@@ -208,6 +211,41 @@ $('views').onclick = e => {
   if (S.view === 'users') loadUsers();
   render();
 };
+
+/* ---- dien thoai: thanh duoi man hinh ---- */
+const phone = window.matchMedia('(max-width: 700px)');
+phone.addEventListener('change', () => { if (ME) render(); });
+const VIEW_NAMES = { plan: 'Lịch tuần', tp: 'Thành phẩm', dg: 'Đóng gói', nvl: 'NVL thiếu', slip: 'Phiếu xuất', load: 'Nạp file', catalog: 'Danh mục', users: 'Tài khoản' };
+function renderTabbar() {
+  const tabs = ROLES[ME.role].tabs, main = ['plan', 'catalog'];
+  const on = { lich: S.view === 'plan' && S.mob === 'lich', thieu: S.view === 'plan' && S.mob === 'thieu', dm: S.view === 'catalog' };
+  on.more = !on.lich && !on.thieu && !on.dm;
+  $('tabbar').hidden = false;
+  document.querySelectorAll('#tabbar button').forEach(b => {
+    const t = b.dataset.tab;
+    b.hidden = (t === 'thieu' && ME.role === 'pack') || (t === 'dm' && !tabs.includes('catalog')) || (t === 'more' && !tabs.some(v => !main.includes(v)));
+    b.setAttribute('aria-current', String(!!on[t]));
+  });
+  document.body.classList.toggle('mob-thieu', S.mob === 'thieu');
+}
+function goView(v) {
+  S.view = v;
+  if (v === 'users') loadUsers();
+  render();
+  window.scrollTo(0, 0);
+}
+$('tabbar').onclick = e => {
+  const t = e.target.closest('[data-tab]')?.dataset.tab;
+  if (!t) return;
+  if (t === 'lich' || t === 'thieu') { S.mob = t; goView('plan'); }
+  else if (t === 'dm') goView('catalog');
+  else {
+    $('moreBody').innerHTML = ROLES[ME.role].tabs.filter(v => v !== 'plan' && v !== 'catalog').map(v => `<button class="nn-btn nn-btn-secondary nn-btn-lg" data-go="${v}">${VIEW_NAMES[v]}</button>`).join('');
+    $('moreDlg').showModal();
+  }
+};
+$('moreBody').onclick = e => { const v = e.target.closest('[data-go]')?.dataset.go; if (v) { $('moreDlg').close(); goView(v); } };
+$('moreClose').onclick = () => $('moreDlg').close();
 
 /* ---- may khac sua thi tu tai lai ---- */
 async function poll() {

@@ -245,3 +245,78 @@ details.hand .hand-grid { display: grid; grid-template-columns: 1fr 1fr; gap: va
 .cut-box { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; border: 2px solid var(--dept); border-radius: var(--radius-md); padding: var(--space-3); background: var(--dept-soft); font-weight: 600; font-size: 14px; }
 .cut-box select { font: inherit; font-size: 14px; height: var(--control-md); border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); padding: 0 var(--space-2); }
 
+/* ---- ma lo, ten danh sach ---- */
+.add-row { display: flex; gap: var(--space-2); }
+.add-row .nn-input-wrap { flex: 1; min-width: 0; }
+.name-row { display: flex; gap: var(--space-2); align-items: center; justify-content: space-between; border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); padding: var(--space-2) var(--space-3); }
+.seg.wrap { flex-wrap: wrap; }
+#pNotes .chip, .pick-list .chip { text-align: left; }
+.phone-only, .tabbar { display: none; }
+
+/* ---- dien thoai ---- */
+@media (max-width: 700px) {
+  .phone-only { display: block; }
+  .nn-btn.phone-only { display: inline-flex; width: 100%; margin-top: var(--space-2); }
+  .views { display: none; }
+  #app { padding-bottom: 68px; }
+  .tabbar:not([hidden]) { display: flex; position: fixed; left: 0; right: 0; bottom: 0; z-index: 4; border-top: 1px solid var(--line-strong); background: var(--surface-raised); padding-bottom: env(safe-area-inset-bottom); }
+  .tabbar button { flex: 1; font: inherit; font-size: 13px; font-weight: 600; border: 0; border-top: 3px solid transparent; background: transparent; color: var(--ink-muted); min-height: 58px; cursor: pointer; }
+  .tabbar button[aria-current="true"] { color: var(--dept); border-top-color: var(--dept); background: var(--dept-soft); }
+  .tabbar .badge { display: inline-block; min-width: 20px; padding: 0 6px; border-radius: var(--radius-full); background: var(--danger); color: var(--on-dept); font-size: 12px; }
+  .toast { bottom: 76px; width: calc(100% - 24px); text-align: center; z-index: 6; }
+
+  /* lich tung ngay, hoac danh sach con thieu */
+  #viewPlan .layout { display: block; padding: 0 var(--space-3) var(--space-4); }
+  #viewPlan aside { display: none; max-height: none; position: static; }
+  body.mob-thieu #viewPlan aside:not([hidden]) { display: flex; }
+  body.mob-thieu #dayView, body.mob-thieu #viewPlan .bar .weeknav, body.mob-thieu #clearWeek, body.mob-thieu #undoShift { display: none; }
+  .side-list { overflow: visible; }
+  .side-hint { display: none; }
+  #viewPlan .bar { padding: var(--space-2) var(--space-3); }
+  #viewPlan .weeknav { justify-content: space-between; }
+  #viewPlan .weeknav .nn-btn { width: var(--control-lg); height: var(--control-lg); font-size: 20px; }
+  #facSeg { display: flex; width: 100%; }
+  #facSeg button { flex: 1; height: var(--control-lg); }
+  .status-line { font-size: 12px; }
+  .day-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--space-2); }
+  .day-head .off-toggle { margin: 0; min-height: 36px; }
+  .day-fac { display: flex; justify-content: space-between; align-items: center; margin: var(--space-3) 0 var(--space-2); }
+  .day-fac .lenh { margin: 0; }
+  .day-fac .lenh input { width: 72px; height: 36px; font-size: 16px; }
+  .shift { border: 1px solid var(--line-strong); border-radius: var(--radius-lg); background: var(--surface-raised); margin-bottom: var(--space-3); padding: var(--space-3); }
+  .shift h3 { margin: 0 0 var(--space-2); font-size: 13px; display: flex; justify-content: space-between; color: var(--ink-muted); text-transform: uppercase; letter-spacing: .04em; }
+  .shift .item { font-size: 14px; line-height: 20px; padding: var(--space-3); margin-bottom: var(--space-2); }
+  .shift .item b { font-size: 16px; }
+  .shift .item .qty { font-size: 20px; }
+  .shift .add { min-height: var(--control-lg); font-size: 15px; color: var(--dept); }
+  .shift .chg { color: var(--ink-muted); width: auto; padding: 0 var(--space-3); }
+  #clearWeek { display: none; }
+  .shift .down { margin-bottom: var(--space-2); }
+
+  /* hop thoai truot tu duoi len, nut to */
+  dialog, dialog.wide { width: 100%; max-width: 100%; margin: auto 0 0; border-radius: var(--radius-lg) var(--radius-lg) 0 0; max-height: 92vh; max-height: 92dvh; }
+  dialog input, dialog select { font-size: 16px; }
+  #editor .nn-input-wrap { height: var(--control-lg); }
+  #editor .chip, #prodDlg .chip { min-height: 40px; font-size: 14px; }
+  #editor .dlg-foot .nn-btn { height: var(--control-lg); }
+  #editor .dlg-foot #edSave { flex: 1; }
+  .pick-list { max-height: 180px; overflow-y: auto; }
+  .pick-list .chip.need { border-color: var(--dept); font-weight: 600; }
+  #catBody .nn-table-wrap { overflow-x: auto; }
+  .add-row .nn-btn { flex: none; }
+}
+.days { display: grid; grid-template-columns: repeat(7, 1fr); gap: var(--space-1); margin-bottom: var(--space-2); }
+.days .day { font: inherit; font-size: 12px; line-height: 17px; border: 1.5px solid var(--line-strong); background: var(--surface-raised); color: var(--ink); border-radius: var(--radius-md); padding: 6px 0; cursor: pointer; min-height: 56px; }
+.days .day b { display: block; font-size: 17px; }
+.days .day i { display: block; font-style: normal; height: 6px; font-size: 9px; line-height: 6px; letter-spacing: 1px; color: var(--dept); }
+.days .day[aria-pressed="true"] { background: var(--dept); border-color: var(--dept); color: var(--on-dept); }
+.days .day[aria-pressed="true"] i { color: var(--on-dept); }
+.days .day.off { color: var(--ink-muted); background: var(--surface-sunken); }
+.days .day.off[aria-pressed="true"] { background: var(--line-strong); color: var(--surface); }
+.days .day:disabled { opacity: .45; }
+.kip-pick { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-2); }
+.kip-pick button { font: inherit; font-size: 14px; line-height: 18px; min-height: 52px; border: 1.5px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--ink); cursor: pointer; padding: var(--space-1); }
+.kip-pick button span { display: block; font-size: 12px; color: var(--ink-muted); }
+.kip-pick button[aria-pressed="true"] { background: var(--dept-soft); border-color: var(--dept); color: var(--dept); font-weight: 600; }
+.kip-pick button:disabled { opacity: .45; }
+

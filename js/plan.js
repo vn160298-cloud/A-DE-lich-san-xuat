@@ -90,11 +90,55 @@ function levelsLeft(p, sch) {
 }
 
 /* ---- bang lich ---- */
+const DOW_SHORT = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+function itemHtml(it, k, excess) {
+  const p = P[it.code], u = unitOf(p);
+  const steril = it.steril ?? (p ? sterilOf(it.code, k.fac) : '');
+  const wrong = p && p.ran.length && !p.ran.includes(k.fac);
+  return `<button class="item" draggable="true" data-item="${it.id}"><b>${esc(itemName(it))}</b>`
+    + `<span class="qty">${fmt(it.qty)}${u.f > 1 ? ' kg' : ''}</span>`
+    + (it.lot ? ` <span class="meta lot">${esc(it.lot)}</span>` : '')
+    + (steril ? `<span class="meta">${esc(steril)}</span>` : '')
+    + (it.note ? `<span class="meta">${esc(it.note)}</span>` : '')
+    + (wrong ? `<span class="warnline">${icon('warn', 12)}${FAC[k.fac]} chưa chạy món này</span>` : '')
+    + (excess[it.id] ? `<span class="warnline">${icon('warn', 12)}Dư ${fmt(excess[it.id])}${u.f > 1 ? ' kg' : ''}</span>` : '')
+    + '</button>';
+}
+// dien thoai: xem tung ngay
+function renderDay() {
+  const start = S.week, end = addDays(start, 6);
+  if (S.day < start || S.day > end) S.day = D.today >= start && D.today <= end ? D.today : addDays(start, 1);
+  const date = S.day, off = isOff(date), facs = S.fac === 'all' ? ['LL', 'BC'] : [S.fac], nums = orderNumbers(), excess = excessByLine();
+  let h = '<div class="days">' + DOW_SHORT.map((name, i) => {
+    const d = addDays(start, i), n = S.items.filter(x => x.date === d && facs.includes(facOf(x.kip))).length;
+    return `<button type="button" class="day${isOff(d) ? ' off' : ''}" data-day="${d}" aria-pressed="${d === date}" aria-label="${name} ${dm(d)}">${name}<b>${d.slice(8)}</b><i>${'●'.repeat(Math.min(4, n))}</i></button>`;
+  }).join('') + '</div>';
+  const counted = ['BC', 'LL'].some(f => D.cuts[f] && date >= D.cuts[f].date);
+  h += `<div class="day-head"><label class="off-toggle"><input type="checkbox" data-off="${date}" ${off ? 'checked' : ''}>Ngày nghỉ</label>${date < D.today ? `<span class="card-meta">${counted ? 'Đã chạy, cộng vào tồn' : 'Đã qua'}</span>` : ''}</div>`;
+  if (off) h += '<div class="shift"><b>Nghỉ</b><div class="card-meta">Bỏ dấu ngày nghỉ để xếp lịch.</div></div>';
+  else for (const fac of facs) {
+    h += `<div class="day-fac"><b>${FAC[fac]}</b><label class="lenh">Lệnh <input inputmode="numeric" data-order="${date}|${fac}" value="${esc(nums[date + '|' + fac] ?? '')}" aria-label="Lệnh sản xuất ${FAC[fac]} ngày ${dm(date)}"></label></div>`;
+    for (const k of KIPS.filter(x => x.fac === fac)) {
+      const items = S.items.filter(x => x.date === date && x.kip === k.k), broken = S.down[date + '|' + k.k];
+      h += `<section class="shift"><h3><span>Ca ${k.ca} · KIP ${k.k}</span><span>${items.length || broken ? '' : 'Trống'}</span></h3>`
+        + (broken ? `<div class="down">${icon('warn', 14)}Máy hư</div>` : '')
+        + items.map(it => itemHtml(it, k, excess)).join('')
+        + `<div class="cell-btns">${broken ? '' : `<button class="add" data-add="${date}|${k.k}">+ Thêm món</button>`}${date >= D.today ? `<button class="add chg" data-change="${date}|${k.k}">Đổi lịch</button>` : ''}</div></section>`;
+    }
+  }
+  $('dayView').innerHTML = h;
+  if (!can('edit')) $('dayView').querySelectorAll('input').forEach(x => { x.disabled = true; });
+  $('weekTitle').textContent = `Tuần ${weekNo(start)} · ${dm(start)} – ${dm(end)}`;
+}
 function renderBoard() {
   const start = S.week;
+  $('dayView').hidden = !phone.matches;
+  document.querySelector('#viewPlan .board-wrap').hidden = phone.matches;
+  document.querySelectorAll('#facSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === S.fac)));
+  $('undoShift').hidden = !S.undo;
+  if (phone.matches) return renderDay();
   const kips = KIPS.filter(k => S.fac === 'all' || k.fac === S.fac);
   const facs = [...new Set(kips.map(k => k.fac))];
-  $('undoShift').hidden = !S.undo;
   const nums = orderNumbers();
   const excess = excessByLine();
   let h = '<thead><tr><th class="col-day" rowspan="2">Ngày</th>';
@@ -113,18 +157,8 @@ function renderBoard() {
       h += `<td class="slot" data-date="${date}" data-kip="${k.k}" data-label="KIP ${k.k} – ${FAC[k.fac]}, ca ${k.ca}">`;
       if (S.down[date + '|' + k.k]) h += `<div class="down">${icon('warn', 14)}Máy hư</div>`;
       for (const it of S.items.filter(x => x.date === date && x.kip === k.k)) {
-        const p = P[it.code], u = unitOf(p);
-        if (u.f === 1) totals[k.k] = (totals[k.k] || 0) + it.qty;
-        const steril = it.steril ?? (p ? sterilOf(it.code, k.fac) : '');
-        const wrong = p && p.ran.length && !p.ran.includes(k.fac);
-        h += `<button class="item" draggable="true" data-item="${it.id}"><b>${esc(itemName(it))}</b>`
-          + `<span class="qty">${fmt(it.qty)}${u.f > 1 ? ' kg' : ''}</span>`
-          + (it.lot ? ` <span class="meta lot">${esc(it.lot)}</span>` : '')
-          + (steril ? `<span class="meta">${esc(steril)}</span>` : '')
-          + (it.note ? `<span class="meta">${esc(it.note)}</span>` : '')
-          + (wrong ? `<span class="warnline">${icon('warn', 12)}${FAC[k.fac]} chưa chạy món này</span>` : '')
-          + (excess[it.id] ? `<span class="warnline">${icon('warn', 12)}Dư ${fmt(excess[it.id])}${u.f > 1 ? ' kg' : ''}</span>` : '')
-          + '</button>';
+        if (unitOf(P[it.code]).f === 1) totals[k.k] = (totals[k.k] || 0) + it.qty;
+        h += itemHtml(it, k, excess);
       }
       h += '<div class="cell-btns">' + (S.down[date + '|' + k.k] ? '' : `<button class="add" data-add="${date}|${k.k}">+ Thêm</button>`)
         + (date >= D.today ? `<button class="add chg" data-change="${date}|${k.k}" aria-label="Đổi lịch KIP ${k.k} ngày ${dm(date)}">Đổi lịch</button>` : '') + '</div></td>';
@@ -138,7 +172,6 @@ function renderBoard() {
   if (!can('edit')) $('board').querySelectorAll('input, [draggable]').forEach(x => { if (x.tagName === 'INPUT') x.disabled = true; else x.draggable = false; });
   const end = addDays(start, 6);
   $('weekTitle').textContent = `Tuần ${weekNo(start)}  (${dmy(start)} – ${dmy(end)})`;
-  document.querySelectorAll('#facSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.f === S.fac)));
 }
 
 /* ---- danh sach thieu ---- */
@@ -163,6 +196,7 @@ function card(p, sch) {
     ${overNote(p, sch)}
     ${src ? `<details><summary>Xem thành phẩm đang thiếu (${p.src.length})</summary><ul>${src}</ul></details>` : ''}
     ${p.src.length || done ? `<button type="button" class="link" data-calc="${esc(p.code)}">Cách tính</button>` : ''}
+    ${can('edit') ? `<button type="button" class="nn-btn nn-btn-primary nn-btn-lg phone-only" data-plan="${esc(p.code)}">Xếp lịch</button>` : ''}
   </div>`;
 }
 function openCalc(code) {
@@ -216,6 +250,8 @@ function renderList() {
   h += `<details class="extra"><summary>${D.unmapped.length} mã thành phẩm thiếu chưa quy đổi được</summary><ul>`
     + D.unmapped.map(x => `<li>${x.code} – ${esc(x.name)}: thiếu ${fmt(x.short)} ${esc(x.unit)}</li>`).join('') + '</ul></details>';
   $('list').innerHTML = h;
+  const nShort = short.length + urgent.filter(p => shortOf(p, sch) > 0).length;
+  $('navShort').textContent = nShort; $('navShort').hidden = !nShort;
   if (!can('edit')) $('list').querySelectorAll('.card').forEach(x => { x.draggable = false; });
   $('showAll').checked = S.showAll;
 }
@@ -230,6 +266,10 @@ const findCode = text => {
   return Object.values(P).find(p => p.name.toLowerCase() === t || p.code === t)?.code || '';
 };
 const defaultQty = (code, fac) => P[code] ? (P[code].qty[fac][0] ?? P[code].qty[fac === 'LL' ? 'BC' : 'LL'][0] ?? '') : '';
+const programList = () => S.programs ?? [...new Set(S.steril.map(x => x.prog).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'vi'));
+const programOptions = (value, none) => [`<option value="">${none}</option>`, ...[...new Set([...programList(), value].filter(Boolean))].map(v => `<option value="${esc(v)}"${v === value ? ' selected' : ''}>${esc(v)}</option>`)].join('');
+const defaultNotes = code => P[code]?.notes || [];
+function setSteril(value) { $('edSteril').innerHTML = programOptions(value, 'Không ghi'); }
 function onProduct(fillQty) {
   const fac = facOf(ED.kip), code = findCode($('edName').value), p = P[code];
   $('edUnit').textContent = unitOf(p).label || 'đơn vị';
@@ -243,8 +283,54 @@ function onProduct(fillQty) {
   if (list.length < 3 && (!list.length || Math.max(...list) >= 10000)) list = [...new Set([...list, 10000, 20000, 24000, 30000])];
   $('qtyChips').innerHTML = list.map(n => `<button type="button" class="chip" data-qty="${n}">${fmt(n)}</button>`).join('');
   if (fillQty) $('edQty').value = defaultQty(code, fac) === '' ? '' : fmt(defaultQty(code, fac));
-  if (!ED.sterilTouched) $('edSteril').value = p ? sterilOf(code, fac) : '';
+  if (!ED.sterilTouched) setSteril(p ? sterilOf(code, fac) : '');
+  if (!ED.notesTouched) { ED.note = new Set(defaultNotes(code)); renderNoteChips(); }
   showOver();
+  showLot();
+  renderPick();
+}
+// ma lo tu dong: thu danh so tren ban sao lich co them lenh dang nhap
+function showLot() {
+  const code = findCode($('edName').value), fac = facOf(ED.kip), auto = $('edLotAuto');
+  auto.hidden = !ED.lotManual || ED.date < D.today;
+  if (ED.lotManual) { $('edLotMsg').textContent = 'Mã lô gõ tay, app giữ nguyên.'; return; }
+  if (ED.date < D.today) { $('edLotMsg').textContent = 'Ngày đã qua, app không tự đánh số.'; return; }
+  if (!code) { $('edLot').value = ''; $('edLotMsg').textContent = 'Chọn sản phẩm thì mã lô tự điền.'; return; }
+  const draft = { id: ED.id || 'draft', date: ED.date, kip: ED.kip, code, lot: '', lotAuto: '1' };
+  const copy = S.items.filter(x => x.id !== draft.id).map(x => ({ ...x }));
+  copy.push(draft);
+  numberLots(copy, P, D.today, isOff);
+  $('edLot').value = draft.lot;
+  const symbol = lotParts(draft.lot)?.symbol;
+  const before = copy.filter(x => x.id !== draft.id && x.date < ED.date && x.code === code && facOf(x.kip) === fac && !isOff(x.date) && lotParts(x.lot)).sort((a, b) => b.date.localeCompare(a.date))[0];
+  $('edLotMsg').textContent = !draft.lot ? 'Chưa có số trước đó: gõ mã lô lần đầu, từ đó app tự tăng.'
+    : before ? `${before.date.slice(0, 4) !== ED.date.slice(0, 4) ? 'Năm mới, đánh lại từ 001' : 'Tự tăng'}. Lần chạy trước ngày ${dm(before.date)}: ${before.lot}` : symbol ? 'Tự tăng theo số đã có.' : '';
+}
+// dien thoai: chon nhanh san pham, chon ngay va ca ngay trong hop
+function renderPick() {
+  const box = $('edPick');
+  box.hidden = !phone.matches || !!$('edName').value.trim();
+  if (box.hidden) return;
+  const sch = scheduled(), rank = p => shortOf(p, sch) > 0 ? RANK[levelsLeft(p, sch).level] ?? 8 : 9;
+  box.innerHTML = Object.values(P).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, 'vi')).map(p => `<button type="button" class="chip${rank(p) < 9 ? ' need' : ''}" data-pick="${esc(p.code)}">${esc(p.name)}</button>`).join('');
+}
+function renderWhen() {
+  const start = weekStartOf(ED.date), k = KIPS.find(x => x.k === ED.kip);
+  $('edWhen').hidden = !phone.matches || ED.insert;
+  $('edDays').innerHTML = DOW_SHORT.map((name, i) => { const d = addDays(start, i); return `<button type="button" class="day${isOff(d) ? ' off' : ''}" data-eday="${d}" aria-pressed="${d === ED.date}" ${isOff(d) ? 'disabled' : ''}>${name}<b>${d.slice(8)}</b></button>`; }).join('');
+  $('edKips').innerHTML = KIPS.filter(x => !ME.factory || x.fac === ME.factory).map(x => {
+    const has = S.items.filter(it => it.date === ED.date && it.kip === x.k && it.id !== ED.id).map(itemName).join(', ');
+    const broken = S.down[ED.date + '|' + x.k];
+    return `<button type="button" data-ekip="${x.k}" aria-pressed="${x.k === ED.kip}" ${broken ? 'disabled' : ''}>${FAC[x.fac]} · KIP ${x.k}<span>${broken ? 'máy hư' : esc(has) || 'đang trống'}</span></button>`;
+  }).join('');
+  $('edTitle').textContent = `${ED.insert ? 'Chen vào ' : ''}KIP ${ED.kip} – ${FAC[k.fac]}, ca ${k.ca}, ngày ${dmy(ED.date)}`;
+  $('edSave').textContent = ED.insert ? 'Xem lịch mới' : phone.matches ? `Lưu vào KIP ${ED.kip}, ${dm(ED.date)}` : 'Lưu vào ca';
+}
+function moveEditor(date, kip) {
+  const before = facOf(ED.kip);
+  ED.date = date; ED.kip = kip;
+  renderWhen();
+  onProduct(!ED.id && !ED.qtyTouched && before !== facOf(kip));
 }
 function showOver() {
   const code = findCode($('edName').value), qty = parseInt($('edQty').value.replace(/[^\d]/g, ''), 10);
@@ -265,19 +351,21 @@ function openEditor(date, kip, id, code, insert) {
   const parts = (it?.note || '').split(';').map(s => s.trim()).filter(Boolean);
   ED = { id, date, kip, note: new Set(parts.filter(n => S.notes.includes(n))), sterilTouched: !!(it && it.steril !== null && it.steril !== undefined) };
   ED.insert = !!insert;
-  $('edTitle').textContent = `${insert ? 'Chen vào ' : ''}KIP ${kip} – ${FAC[k.fac]}, ca ${k.ca}, ngày ${dmy(date)}`;
-  $('edSave').textContent = insert ? 'Xem lịch mới' : 'Lưu vào ca';
+  ED.notesTouched = !!it;
+  ED.lotManual = !!(it && it.lot && !it.lotAuto);
+  ED.qtyTouched = !!it;
   $('edName').value = it ? itemName(it) : code ? P[code].name : '';
   $('edLot').value = it?.lot || '';
   $('edNote').value = parts.filter(n => !S.notes.includes(n)).join('; ');
-  $('edSteril').value = it?.steril ?? '';
+  setSteril(it?.steril ?? (it && P[it.code] ? sterilOf(it.code, k.fac) : ''));
   $('handGrid').innerHTML = HAND.map(([f, label]) => `<div class="nn-field"><label class="nn-label" for="h-${f}">${label}</label><div class="nn-input-wrap nn-input-md"><input class="nn-input" id="h-${f}" autocomplete="off" value="${esc(it?.[f] || '')}"></div></div>`).join('');
   $('handBox').open = HAND.some(([f]) => it?.[f]);
   $('edDelete').hidden = !it;
+  renderWhen();
+  renderNoteChips();
   onProduct(!it);
   if (it) $('edQty').value = fmt(it.qty);
   showOver();
-  renderNoteChips();
   $('editor').showModal();
 }
 function saveEditor() {
@@ -289,14 +377,16 @@ function saveEditor() {
   const typed = $('edSteril').value.trim();
   const item = ED.id ? S.items.find(x => x.id === ED.id) : { id: crypto.randomUUID(), date: ED.date, kip: ED.kip };
   if (!item) { $('editor').close(); toast('Lệnh này vừa bị người khác xóa.'); return; }
+  const lot = $('edLot').value.trim().toUpperCase();
   Object.assign(item, {
-    code, name: code ? '' : name, qty, lot: $('edLot').value.trim(),
+    date: ED.date, kip: ED.kip, code, name: code ? '' : name, qty, lot, lotAuto: !ED.lotManual && lot && ED.date >= D.today ? '1' : '',
     steril: typed === (code ? sterilOf(code, fac) : '') ? null : typed,
     note: [...ED.note, $('edNote').value.trim()].filter(Boolean).join('; ')
   });
   for (const [f] of HAND) item[f] = $('h-' + f).value.trim();
   if (ED.insert) { $('editor').close(); previewShift(planInsert(ED.date, ED.kip, item)); return; }
   if (!ED.id) S.items.push(item);
+  if (phone.matches) { S.day = ED.date; S.week = weekStartOf(ED.date); S.mob = 'lich'; }
   S.undo = null;
   $('editor').close(); render();
 }
@@ -381,6 +471,43 @@ $('shiftCancel').onclick = () => { PLAN = null; $('shift').close(); };
 $('shiftOk').onclick = applyShift;
 $('undoShift').onclick = () => { if (!S.undo) return; S.items = S.undo.items; S.down = S.undo.down; S.undo = null; render(); toast('Đã hoàn tác'); };
 
+/* ---- dien thoai: cham vao mot lenh ---- */
+let ITEM = null;
+function openItemMenu(id) {
+  const it = S.items.find(x => x.id === id);
+  if (!it) return;
+  ITEM = it;
+  $('itemTitle').textContent = `${itemName(it)} · ${fmt(it.qty)}`;
+  const btn = (act, label, tone = 'secondary') => `<button class="nn-btn nn-btn-${tone} nn-btn-lg" data-im="${act}">${label}</button>`;
+  $('itemBody').innerHTML = btn('edit', 'Sửa sản lượng, mã lô, ghi chú')
+    + (it.date >= D.today ? btn('insert', 'Chen món, lùi lịch') + btn('down', 'Máy hư ca này') + btn('pull', 'Bỏ món, đôn lịch lên') : '')
+    + btn('del', 'Xóa lệnh', 'danger');
+  $('itemMenu').showModal();
+}
+$('itemBody').onclick = e => {
+  const act = e.target.closest('[data-im]')?.dataset.im; if (!act) return;
+  const { id, date, kip } = ITEM;
+  $('itemMenu').close();
+  if (act === 'edit') openEditor(date, kip, id);
+  else if (act === 'insert') openEditor(date, kip, null, '', true);
+  else if (act === 'down') previewShift(planDown(date, kip));
+  else if (act === 'pull') previewShift(planPull(date, kip));
+  else { S.undo = { items: S.items.map(x => ({ ...x })), down: { ...S.down } }; S.items = S.items.filter(x => x.id !== id); render(); toast('Đã xóa. Bấm "Hoàn tác đổi lịch" nếu nhầm.'); }
+};
+$('itemClose').onclick = () => $('itemMenu').close();
+// "Xep lich" tu danh sach thieu: goi y ca trong dau tien tu hom nay
+function planFromList(code) {
+  const p = P[code], facs = ME.factory ? [ME.factory] : S.fac !== 'all' ? [S.fac] : p.ran.length ? p.ran : ['LL', 'BC'];
+  const kips = KIPS.filter(k => facs.includes(k.fac));
+  let date = D.today > S.week && D.today <= addDays(S.week, 6) ? D.today : S.week;
+  if (date < D.today) date = D.today;
+  for (let i = 0; i < 14; i++, date = addDays(date, 1)) {
+    const free = !isOff(date) && kips.find(k => !S.down[date + '|' + k.k] && !S.items.some(x => x.date === date && x.kip === k.k));
+    if (free) return openEditor(date, free.k, null, code);
+  }
+  openEditor(D.today, kips[0].k, null, code);
+}
+
 /* ---- su kien ---- */
 $('prev').onclick = () => { S.week = addDays(S.week, -7); render(); };
 $('next').onclick = () => { S.week = addDays(S.week, 7); render(); };
@@ -395,18 +522,21 @@ $('clearWeek').onclick = () => {
   for (const x of Object.keys(S.down)) if (x >= a && x.slice(0, 10) <= b) delete S.down[x];
   render(); toast('Đã xóa lịch tuần ' + weekNo(S.week));
 };
-$('board').addEventListener('click', e => {
+const onBoardClick = e => {
+  const day = e.target.closest('[data-day]');
+  if (day) { S.day = day.dataset.day; render(); return; }
   if (!can('edit')) return;
   const add = e.target.closest('[data-add]'), it = e.target.closest('[data-item]');
   const chg = e.target.closest('[data-change]');
   if (chg) { const [date, kip] = chg.dataset.change.split('|'); openCellMenu(date, kip); }
   else if (add) { const [date, kip] = add.dataset.add.split('|'); openEditor(date, kip, null); }
-  else if (it) { const x = S.items.find(v => v.id === it.dataset.item); openEditor(x.date, x.kip, x.id); }
-});
-$('board').addEventListener('change', e => {
+  else if (it) { if (phone.matches) openItemMenu(it.dataset.item); else { const x = S.items.find(v => v.id === it.dataset.item); openEditor(x.date, x.kip, x.id); } }
+};
+const onBoardChange = e => {
   if (e.target.dataset.order) { const v = e.target.value.trim(); if (v) S.orders[e.target.dataset.order] = v.slice(0, 20); else delete S.orders[e.target.dataset.order]; render(); }
   if (e.target.dataset.off) { S.off[e.target.dataset.off] = e.target.checked; render(); }
-});
+};
+for (const id of ['board', 'dayView']) { $(id).addEventListener('click', onBoardClick); $(id).addEventListener('change', onBoardChange); }
 document.addEventListener('dragstart', e => {
   const c = e.target.closest?.('[data-code], [data-item]');
   if (!c) return;
@@ -429,18 +559,25 @@ $('board').addEventListener('drop', e => {
     const qty = defaultQty(val, fac);
     if (qty === '') { openEditor(date, kip, null, val); return; }
     const extra = canJudge(val) && date >= D.today ? over(qty, leftBefore(val)) : 0;
-    S.items.push({ id: crypto.randomUUID(), date, kip, code: val, name: '', qty, lot: '', note: '', steril: null });
+    S.items.push({ id: crypto.randomUUID(), date, kip, code: val, name: '', qty, lot: '', lotAuto: '1', note: defaultNotes(val).join('; '), steril: null });
     render(); toast(`Đã xếp ${P[val].name} ${fmt(qty)} vào KIP ${kip}.${extra ? ` Dư ${fmt(extra)} so với phần còn thiếu.` : ''} Bấm vào ô để sửa.`);
   }
 });
 $('edName').addEventListener('input', () => onProduct(true));
-$('edSteril').addEventListener('input', () => { ED.sterilTouched = true; });
-$('qtyChips').onclick = e => { if (e.target.dataset.qty) { $('edQty').value = fmt(+e.target.dataset.qty); showOver(); } };
-$('edQty').addEventListener('input', showOver);
+$('edSteril').addEventListener('change', () => { ED.sterilTouched = true; });
+$('qtyChips').onclick = e => { if (e.target.dataset.qty) { ED.qtyTouched = true; $('edQty').value = fmt(+e.target.dataset.qty); showOver(); } };
+$('edQty').addEventListener('input', () => { ED.qtyTouched = true; showOver(); });
+$('edLot').addEventListener('input', () => { ED.lotManual = !!$('edLot').value.trim(); showLot(); });
+$('edLotAuto').onclick = () => { ED.lotManual = false; showLot(); };
+$('edPick').onclick = e => { const code = e.target.closest('[data-pick]')?.dataset.pick; if (code) { $('edName').value = P[code].name; onProduct(true); } };
+$('edDays').onclick = e => { const b = e.target.closest('[data-eday]'); if (b) moveEditor(b.dataset.eday, ED.kip); };
+$('edKips').onclick = e => { const b = e.target.closest('[data-ekip]'); if (b) moveEditor(ED.date, b.dataset.ekip); };
+$('list').addEventListener('click', e => { const code = e.target.closest('[data-plan]')?.dataset.plan; if (code) planFromList(code); });
 $('list').addEventListener('click', e => { const code = e.target.closest('[data-calc]')?.dataset.calc; if (code) openCalc(code); });
 $('calcClose').onclick = () => $('calc').close();
 $('noteChips').onclick = e => {
   const n = e.target.dataset.note; if (!n) return;
+  ED.notesTouched = true;
   ED.note.has(n) ? ED.note.delete(n) : ED.note.add(n); renderNoteChips();
 };
 $('edSave').onclick = saveEditor;

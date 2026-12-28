@@ -22,13 +22,15 @@ const sterilAt = (code, nm) => (S.steril.find(x => x.code === code && x.nm === n
 function renderCatalogView() {
   const c = catData(), admin = isAdmin();
   document.querySelectorAll('#catSeg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.c === catView)));
-  $('catAdd').hidden = !admin || !c || catView === 'other';
+  const plain = ['other', 'steril', 'notes'].includes(catView);
+  $('catAdd').hidden = !admin || !c || plain;
   $('catAdd').textContent = catView === 'rate' ? 'Thêm hệ số' : 'Thêm sản phẩm';
   $('catImport').hidden = !admin;
   $('catExport').hidden = !c;
-  $('catFindBox').hidden = !c || catView === 'other';
+  $('catFindBox').hidden = !c || plain;
   if (!c) { $('catBody').innerHTML = `<div class="card-meta">Chưa có danh mục. ${admin ? 'Bấm "Nạp từ Excel", chọn file DANH_MUC_APP.xlsx.' : 'Báo Quản trị nạp danh mục.'}</div>`; return; }
   if (catView === 'other') { if (!catDirty) renderOther(c); return; }
+  if (catView === 'steril' || catView === 'notes') { if (!catDirty) renderNames(c); return; }
   catView === 'rate' ? renderRates(c) : renderProducts(c);
 }
 function renderProducts(c) {
@@ -49,6 +51,65 @@ function renderProducts(c) {
   $('catBody').innerHTML = `<div class="card-meta">${list.length} bán thành phẩm. Mở một dòng để xem tên, sản lượng hay chạy, tiệt trùng, màu, định mức, thành phần và hệ số.</div>
     <div class="nn-table-wrap"><table class="nn-table"><thead><tr><th>Mã BTP</th><th>Tên</th><th>ĐVT</th><th>Định mức</th><th>Mã TP</th><th>Tiệt trùng Lò Lu</th><th>Tiệt trùng Bình Chiểu</th><th></th></tr></thead>
     <tbody>${rows || '<tr><td colspan="8">Không tìm thấy.</td></tr>'}</tbody></table></div>`;
+}
+// hai danh sach ten: chuong trinh tiet trung va ghi chu chon nhanh
+function renderNames(c) {
+  const sterilTab = catView === 'steril', admin = isAdmin(), list = sterilTab ? programList() : S.notes.filter(Boolean);
+  const count = name => sterilTab ? new Set(S.steril.filter(x => x.prog === name && c.products[x.code]).map(x => x.code)).size
+    : Object.values(c.products).filter(p => (p.notes || []).includes(name)).length;
+  $('catBody').innerHTML = `<div class="card-meta">${sterilTab ? 'Danh sách hiện ở ô xổ xuống khi chọn tiệt trùng.' : 'Danh sách ghi chú để chọn nhanh trên lịch và trong sản phẩm.'} Sửa tên ở đây thì sản phẩm đang dùng đổi theo.</div>
+    ${admin ? `<div class="add-row"><span class="nn-input-wrap nn-input-lg"><input class="nn-input" id="nameNew" placeholder="${sterilTab ? 'Ví dụ: 1.5 bar, time 30' : 'Ghi chú mới'}" aria-label="${sterilTab ? 'Chương trình tiệt trùng mới' : 'Ghi chú mới'}" autocomplete="off"></span><button class="nn-btn nn-btn-primary nn-btn-lg" data-nameadd>Thêm</button></div>` : ''}
+    <div id="nameErr" role="alert"></div>
+    ${list.map((n, i) => `<div class="name-row"><div><b>${esc(n)}</b><div class="card-meta">${count(n) ? 'Đang dùng ở ' + count(n) + ' sản phẩm' : 'Chưa dùng'}</div></div>${admin ? `<span class="acts"><button class="nn-btn nn-btn-ghost nn-btn-md" data-rename="${i}">Sửa</button><button class="nn-btn nn-btn-ghost nn-btn-md" data-remove="${i}">Bỏ</button></span>` : ''}</div>`).join('') || '<div class="card-meta">Chưa có dòng nào.</div>'}`;
+}
+async function changeNames(label, list, renameFrom, renameTo) {
+  const sterilTab = catView === 'steril';
+  if (sterilTab) {
+    S.programs = list;
+    if (renameFrom !== undefined) {
+      for (const x of S.steril) if (x.prog === renameFrom) x.prog = renameTo;
+      for (const it of S.items) if (it.steril === renameFrom) it.steril = renameTo;
+    }
+  } else S.notes = list;
+  catDirty = false;
+  return commit(label, cat => {
+    if (!sterilTab && renameFrom !== undefined) for (const p of Object.values(cat.products)) if (p.notes) p.notes = p.notes.map(n => n === renameFrom ? renameTo : n);
+  });
+}
+async function nameClick(b) {
+  const sterilTab = catView === 'steril', list = sterilTab ? programList() : S.notes.filter(Boolean), c = catData();
+  const taken = (v, at) => list.some((n, i) => i !== at && n.toLowerCase() === v.toLowerCase());
+  if (b.dataset.nameadd !== undefined) {
+    const v = $('nameNew').value.trim();
+    if (!v) return errBox('nameErr', 'Chưa gõ nội dung.');
+    if (taken(v, -1) || v.includes('|') || v.includes(';')) return errBox('nameErr', taken(v, -1) ? 'Đã có trong danh sách.' : 'Không dùng dấu ; hoặc |.');
+    b.disabled = true;
+    if (await changeNames('thêm ' + v, [...list, v])) toast('Đã thêm ' + v);
+    return;
+  }
+  if (b.dataset.rename !== undefined) {
+    const i = +b.dataset.rename, row = b.closest('.name-row');
+    catDirty = true;
+    row.innerHTML = `<span class="nn-input-wrap nn-input-md" style="flex:1"><input class="nn-input" id="nameEdit" value="${esc(list[i])}" aria-label="Tên mới"></span><button class="nn-btn nn-btn-primary nn-btn-md" data-namesave="${i}">Lưu</button>`;
+    $('nameEdit').focus();
+    return;
+  }
+  if (b.dataset.namesave !== undefined) {
+    const i = +b.dataset.namesave, v = $('nameEdit').value.trim();
+    if (!v || taken(v, i) || v.includes('|') || v.includes(';')) return errBox('nameErr', !v ? 'Chưa gõ nội dung.' : taken(v, i) ? 'Đã có trong danh sách.' : 'Không dùng dấu ; hoặc |.');
+    const next = list.slice(); next[i] = v;
+    b.disabled = true;
+    if (await changeNames('sửa tên ' + v, next, list[i], v)) toast('Đã lưu');
+    return;
+  }
+  if (b.dataset.remove !== undefined) {
+    const i = +b.dataset.remove, name = list[i];
+    const used = sterilTab ? S.steril.some(x => x.prog === name && c.products[x.code]) : Object.values(c.products).some(p => (p.notes || []).includes(name));
+    if (used) return errBox('nameErr', `Đang có sản phẩm dùng "${name}". Đổi ở sản phẩm trước rồi mới bỏ.`);
+    if (rateArmed !== 'name' + i) { rateArmed = 'name' + i; b.textContent = 'Bấm lần nữa'; return; }
+    rateArmed = '';
+    if (await changeNames('bỏ ' + name, list.filter((_, k) => k !== i))) toast('Đã bỏ ' + name);
+  }
 }
 function renderRates(c) {
   const q = $('catFind').value.trim().toLowerCase(), tp = tpInfo(), admin = isAdmin();
@@ -74,7 +135,6 @@ const area = (id, label, value, off) => `<div class="nn-field full"><label class
 function renderOther(c) {
   const off = isAdmin() ? '' : 'disabled';
   $('catBody').innerHTML = `<div class="foot-grid">
-    ${area('oNotes', 'Ghi chú chọn nhanh trên lịch (mỗi dòng một ý)', S.notes.join('\n'), off)}
     ${field('oCompany', 'Tên công ty trên phiếu', S.form.company, off)}
     ${field('oFormCode', 'Mã biểu mẫu', S.form.code, off)}
     ${field('oVersion', 'Lần ban hành', S.form.version, off)}
@@ -131,7 +191,10 @@ function openProduct(code) {
   $('pUnit').value = p.unit; $('pName').value = p.name; $('pFull').value = p.full; $('pGroup').value = p.group;
   $('pSlip').checked = p.slip;
   $('pQtyLL').value = p.qty.LL.map(numIn).join('; '); $('pQtyBC').value = p.qty.BC.map(numIn).join('; ');
-  $('pSterilLL').value = code ? sterilAt(code, 'LL') : ''; $('pSterilBC').value = code ? sterilAt(code, 'BC') : '';
+  $('pSterilLL').innerHTML = programOptions(code ? sterilAt(code, 'LL') : '', 'Chưa chọn');
+  $('pSterilBC').innerHTML = programOptions(code ? sterilAt(code, 'BC') : '', 'Chưa chọn');
+  $('pLotLL').value = p.lot?.LL || ''; $('pLotBC').value = p.lot?.BC || '';
+  $('pNotes').innerHTML = [...new Set([...S.notes.filter(Boolean), ...(p.notes || [])])].map(n => `<button type="button" class="chip" data-pnote="${esc(n)}" aria-pressed="${(p.notes || []).includes(n)}">${esc(n)}</button>`).join('') || '<span class="card-meta">Thêm ghi chú ở mục Ghi chú.</span>';
   const color = S.colors[code] || { c: '', row: false };
   $('pColor').innerHTML = Object.entries(COLORS).map(([k, t]) => `<option value="${k}"${k === color.c ? ' selected' : ''}>${t}</option>`).join('');
   $('pRow').checked = color.row;
@@ -144,7 +207,7 @@ function openProduct(code) {
   $('pDelete').textContent = 'Xóa sản phẩm';
   errBox('pErr', '');
   const admin = isAdmin(), dlg = $('prodDlg');
-  dlg.querySelectorAll('input, select').forEach(x => { x.disabled = !admin; });
+  dlg.querySelectorAll('input, select, [data-pnote]').forEach(x => { x.disabled = !admin; });
   dlg.querySelectorAll('.adm').forEach(x => { x.hidden = !admin; });
   $('pDelete').hidden = !admin || isNew;
   $('pCancel').textContent = admin ? 'Hủy' : 'Đóng';
@@ -192,7 +255,10 @@ function readProduct() {
     if (!(q > 0)) fail(`Hệ số của ${t} phải là số lớn hơn 0.`);
     rates.push([t, q]);
   }
-  const product = { name, full: $('pFull').value.trim() || name, unit, group: $('pGroup').value.trim(), slip: $('pSlip').checked, qty };
+  const lot = { LL: $('pLotLL').value.trim().toUpperCase(), BC: $('pLotBC').value.trim().toUpperCase() };
+  if (Object.values(lot).some(v => v && !/^[A-ZĐ0-9]{1,8}$/.test(v))) fail('Ký hiệu mã lô gồm chữ và số viết liền, tối đa 8 ký tự.');
+  const notes = [...$('pNotes').querySelectorAll('[data-pnote][aria-pressed="true"]')].map(b => b.dataset.pnote);
+  const product = { name, full: $('pFull').value.trim() || name, unit, group: $('pGroup').value.trim(), slip: $('pSlip').checked, qty, lot, notes };
   return { code, product, bom, mats, comps, rates };
 }
 async function saveProduct() {
@@ -269,12 +335,13 @@ function catalogBook() {
   const c = catData(), head = names => names.map(n => [n, 1]);
   const products = Object.entries(c.products);
   return writeXlsx([
-    { name: 'SAN_PHAM', widths: [12, 24, 40, 8, 16, 10, 8, 10, 20, 20], rows: [head(['Mã BTP', 'Tên trên phiếu', 'Tên đầy đủ', 'ĐVT', 'Nhóm', 'Trên phiếu', 'Màu', 'Tô cả dòng', 'SL hay chạy Lò Lu', 'SL hay chạy Bình Chiểu']),
-      ...products.map(([code, p]) => [code, p.name, p.full, p.unit, p.group, p.slip ? 'x' : '', S.colors[code]?.c || '', S.colors[code]?.row ? 'x' : '', p.qty.LL.join(';'), p.qty.BC.join(';')])] },
+    { name: 'SAN_PHAM', widths: [12, 24, 40, 8, 16, 10, 8, 10, 20, 20], rows: [head(['Mã BTP', 'Tên trên phiếu', 'Tên đầy đủ', 'ĐVT', 'Nhóm', 'Trên phiếu', 'Màu', 'Tô cả dòng', 'SL hay chạy Lò Lu', 'SL hay chạy Bình Chiểu', 'Ký hiệu lô Lò Lu', 'Ký hiệu lô Bình Chiểu', 'Ghi chú mặc định']),
+      ...products.map(([code, p]) => [code, p.name, p.full, p.unit, p.group, p.slip ? 'x' : '', S.colors[code]?.c || '', S.colors[code]?.row ? 'x' : '', p.qty.LL.join(';'), p.qty.BC.join(';'), p.lot?.LL || '', p.lot?.BC || '', (p.notes || []).join(' | ')])] },
     { name: 'QUY_DOI', widths: [12, 12, 10], rows: [head(['Mã TP', 'Mã BTP', 'Hệ số']), ...Object.entries(c.tpMap).flatMap(([t, m]) => Object.entries(m).map(([b, k]) => [t, b, k]))] },
     { name: 'THANH_PHAN', widths: [12, 18, 10], rows: [head(['Mã BTP', 'Mã BTP thành phần', 'Lượng']), ...Object.entries(c.comps).flatMap(([b, l]) => l.map(([x, q]) => [b, x, q]))] },
     { name: 'DINH_MUC', widths: [12, 12, 44, 8, 14], rows: [head(['Mã BTP', 'Mã NVL', 'Tên NVL', 'ĐVT', 'Định mức']), ...Object.entries(c.bom).flatMap(([b, l]) => l.map(([m, q]) => [b, m, c.mat[m]?.name || '', c.mat[m]?.unit || '', q]))] },
     { name: 'TIET_TRUNG', widths: [12, 10, 40], rows: [head(['Mã BTP', 'Nhà máy', 'Chương trình']), ...S.steril.map(x => [x.code, x.nm, x.prog])] },
+    { name: 'CT_TIET_TRUNG', widths: [30], rows: [head(['Chương trình']), ...programList().map(n => [n])] },
     { name: 'GHI_CHU', widths: [40], rows: [head(['Ghi chú']), ...S.notes.map(n => [n])] },
     { name: 'CAI_DAT', widths: [16, 40], rows: [head(['Khóa', 'Giá trị']), ['signer', S.signer], ['company', S.form.company], ['form_code', S.form.code], ['form_version', S.form.version], ['form_date', S.form.date],
       ['whse_BC', c.cfg.whse.BC], ['whse_LL', c.cfg.whse.LL], ['whse_TP', c.cfg.whse.TP], ['owner', c.cfg.owner]] },
@@ -292,6 +359,7 @@ let rateArmed = '';
 $('catBody').onclick = async e => {
   const b = e.target.closest('button');
   if (!b) return;
+  if (['nameadd', 'rename', 'namesave', 'remove'].some(k => b.dataset[k] !== undefined)) return nameClick(b);
   if (b.dataset.prod) return openProduct(b.dataset.prod);
   if (b.dataset.newrate) return openRate(b.dataset.newrate);
   if (b.dataset.rate) return openRate(...b.dataset.rate.split('|'));
@@ -304,18 +372,20 @@ $('catBody').onclick = async e => {
   if (b.id !== 'oSave') return;
   const v = id => $(id).value.trim();
   if (['oWhBC', 'oWhLL', 'oWhTP', 'oOwner'].some(id => !v(id))) return errBox('oErr', 'Mã kho và chủ hàng không được để trống.');
-  S.notes = $('oNotes').value.split('\n').map(s => s.trim()).filter(Boolean);
   S.form = { company: v('oCompany'), code: v('oFormCode'), version: v('oVersion'), date: v('oDate') };
   S.signer = v('oSigner');
   S.footNotes = $('oFoot').value;
   const cfg = { whse: { BC: v('oWhBC'), LL: v('oWhLL'), TP: v('oWhTP') }, owner: v('oOwner') };
   b.disabled = true;
-  if (await commit('ghi chú, phiếu, kho', cat => { cat.cfg = cfg; })) toast('Đã lưu');
+  if (await commit('phiếu, kho', cat => { cat.cfg = cfg; })) toast('Đã lưu');
   else b.disabled = false;
 };
-$('catBody').addEventListener('input', () => { if (catView === 'other') catDirty = true; });
+$('catBody').addEventListener('input', e => { if (catView === 'other' || e.target.id === 'nameNew') catDirty = true; });
+$('catBody').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target.id === 'nameNew' || e.target.id === 'nameEdit')) { e.preventDefault(); $('catBody').querySelector(e.target.id === 'nameNew' ? '[data-nameadd]' : '[data-namesave]').click(); } });
 $('prodDlg').addEventListener('click', e => {
   if (e.target.closest('[data-del]')) return e.target.closest('tr').remove();
+  const note = e.target.closest('[data-pnote]');
+  if (note) return note.setAttribute('aria-pressed', String(note.getAttribute('aria-pressed') !== 'true'));
   const add = e.target.closest('[data-addrow]')?.dataset.addrow;
   if (add === 'pBom') $('pBom').insertAdjacentHTML('beforeend', bomRow());
   if (add === 'pComp') $('pComp').insertAdjacentHTML('beforeend', compRow($('pCode').value.trim()));

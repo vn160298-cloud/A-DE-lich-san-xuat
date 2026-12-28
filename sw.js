@@ -1,6 +1,6 @@
 // Luu khung app de mo nhanh va mo duoc khi mang cham. Du lieu luon lay tu may chu.
 // Moi ban cap nhat: doi VERSION cho trung js/config.js.
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CACHE = 'lich-sx-' + VERSION;
 const FILES = ['./', 'index.html', 'css/nutrinest.css', 'css/app.css', 'assets/nutrinest-logo.png',
   'js/config.js', 'js/vendor/supabase.js', 'js/core.js', 'js/xlsx.js', 'js/logic.js', 'js/db.js',
